@@ -22,3 +22,7 @@ Original campaign NPCs: created for this mod in Blender with MakeHuman CC0 anato
 ## Libraries
 
 Three.js r187 (MIT); flag-icons 7.9.0 (MIT). Full original notices in `index.html`. No donations or sales.
+
+## Additional maps
+
+**Лето 2006 / Зима 2006** — map and procedural scenery from the project owner’s earlier modification «Лето 2006», adapted as two separately selectable seasonal maps. Original base game copyright: imperatoranton. The project owner confirmed authorship of the modifications. No donor vehicle FBX, audio or fuel system is included.
