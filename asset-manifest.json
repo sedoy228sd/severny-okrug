@@ -85,10 +85,10 @@
     "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
     "gzip": false
   },
-  "sl60Patch": {
-    "path": "./sl60Patch.gz",
-    "bytes": 44959,
-    "sha256": "ec746a7a17957f41682eae8126a2aa4d95f4e30647e7013c126c95b0afb43480",
+  "sl61Patch": {
+    "path": "./sl61Patch.gz",
+    "bytes": 59723,
+    "sha256": "1ddfbf835b0fed7132f4bef8f70f6e524385b5cb95f7e3bb5eb89cff935f8b42",
     "gzip": true
   }
 }
