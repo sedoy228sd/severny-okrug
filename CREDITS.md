@@ -13,6 +13,8 @@ A free, noncommercial fan modification. Original game: [imperatoranton / Сев�
 - **Subaru Impreza 22B STI 1998 | www.vecarz.com** — vecarz (https://sketchfab.com/heynic); original license: CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/); [source](https://sketchfab.com/3d-models/subaru-impreza-22b-sti-1998-wwwvecarzcom-20512df95cdf4114aa50b6005b5290a3). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
 - **Lada 2107** — Aslan (https://sketchfab.com/Aslan_); original license: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); [source](https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
 
+- **Honda Accord 2008** — David_Holiday; [source model](https://sketchfab.com/3d-models/honda-accord-2008-1e3be91c28104f6489b42248884327fe), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adapted for interactive vehicle rendering and controls.
+
 ## Campaign NPCs and voice
 
 Original campaign NPCs: created for this mod in Blender with MakeHuman CC0 anatomical base and skin assets; custom outfits and meshes. Male voice clips: Piper Russian dmitri and denis (CC0 model datasets); female clips: Silero Russian v4_ru (noncommercial). No model weights included.

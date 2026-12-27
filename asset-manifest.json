@@ -85,10 +85,22 @@
     "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
     "gzip": false
   },
-  "sl61Patch": {
-    "path": "./sl61Patch.gz",
-    "bytes": 59723,
-    "sha256": "1ddfbf835b0fed7132f4bef8f70f6e524385b5cb95f7e3bb5eb89cff935f8b42",
+  "sl62Patch": {
+    "path": "./sl62Patch.gz",
+    "bytes": 71660,
+    "sha256": "e9598d1373f0af4a9bf920db25f8322d4f8c0a75212aaeb2ce524c6256f8b2ac",
     "gzip": true
+  },
+  "slHondaGLB": {
+    "path": "./slHondaGLB.gz",
+    "bytes": 2846662,
+    "sha256": "84feca41487c080ba4a16bfbea3ffd7a3e7a1fa943688e5d239b71120a9288e2",
+    "gzip": true
+  },
+  "slHondaHelper": {
+    "path": "./slHondaHelper.bin",
+    "bytes": 8519,
+    "sha256": "61129def164355da9c1f2304aa8811b996e4219a299a92b846a633e8d4e2079f",
+    "gzip": false
   }
 }
