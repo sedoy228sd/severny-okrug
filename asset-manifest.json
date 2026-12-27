@@ -1,0 +1,88 @@
+{
+  "slRegular": {
+    "path": "./slRegular.gz",
+    "bytes": 10429280,
+    "sha256": "5b960bd9582c941872796d025b215178ac8c269106fe75901c292951f78ff3f2",
+    "gzip": true,
+    "parts": [
+      "./slRegular.gz.part1",
+      "./slRegular.gz.part2"
+    ]
+  },
+  "slWheel": {
+    "path": "./slWheel.gz",
+    "bytes": 84842,
+    "sha256": "07f3788b46b5cd024c7f020a6e1aac093abe2c89789c4f5bb026a7e98f0dec0f",
+    "gzip": true
+  },
+  "slAudiGLB": {
+    "path": "./slAudiGLB.gz",
+    "bytes": 6412754,
+    "sha256": "c1af65a2a565528cc279ac093517fc8cef8d4dea5b6a122e7f1fd8a69678d879",
+    "gzip": true
+  },
+  "slAudiHelper": {
+    "path": "./slAudiHelper.bin",
+    "bytes": 40676,
+    "sha256": "a31f83123136f2dadc9c333a5a3019689238e4b41055a414f81f94a4735b5e37",
+    "gzip": false
+  },
+  "slBMWGLB": {
+    "path": "./slBMWGLB.gz",
+    "bytes": 5351562,
+    "sha256": "f3b9c0f9658f0fa4a1bac8abc597f9ac20c02e56234222e9ca59a29ed056a5ab",
+    "gzip": true
+  },
+  "slLadaGLB": {
+    "path": "./slLadaGLB.gz",
+    "bytes": 18044962,
+    "sha256": "7914c6c641b4db8e2587189dd1e5643d347cea869480907cf5ec1b6ae0a0f627",
+    "gzip": true,
+    "parts": [
+      "./slLadaGLB.gz.part1",
+      "./slLadaGLB.gz.part2",
+      "./slLadaGLB.gz.part3"
+    ]
+  },
+  "slE60GLB": {
+    "path": "./slE60GLB.gz",
+    "bytes": 6079551,
+    "sha256": "65fe483a9df7ed8d30a4cb54c3af51f755bfe93b00d4219281bd03e0edb21c15",
+    "gzip": true
+  },
+  "slVaz7GLB": {
+    "path": "./slVaz7GLB.gz",
+    "bytes": 6056973,
+    "sha256": "03f45039c8443d0846ed9b0e00cfc660fb3487d8ae0d1272cdb0c4a43957c90e",
+    "gzip": true
+  },
+  "slSubaruGLB": {
+    "path": "./slSubaruGLB.gz",
+    "bytes": 4279190,
+    "sha256": "18ce9acae3e862a9658135ca71d19d405672d377ec133ded2115e2d747208de8",
+    "gzip": true
+  },
+  "slMarkIIGLB": {
+    "path": "./slMarkIIGLB.gz",
+    "bytes": 16808736,
+    "sha256": "16098f88b2f254457b23e68901e47a94d4c239a0b178861694e3fb069ef0320e",
+    "gzip": true,
+    "parts": [
+      "./slMarkIIGLB.gz.part1",
+      "./slMarkIIGLB.gz.part2",
+      "./slMarkIIGLB.gz.part3"
+    ]
+  },
+  "slSClassGLB": {
+    "path": "./slSClassGLB.gz",
+    "bytes": 7822188,
+    "sha256": "cb4e91fed99452984b37ed30a5c7f0027183bf4681f2e084237a2b06dbba5a51",
+    "gzip": true
+  },
+  "slFix26Helpers": {
+    "path": "./slFix26Helpers.bin",
+    "bytes": 202944,
+    "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
+    "gzip": false
+  }
+}

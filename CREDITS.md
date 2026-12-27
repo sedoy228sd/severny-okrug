@@ -1,0 +1,22 @@
+# Северный округ / −34° — Credits
+
+A free, noncommercial fan modification. Original game: [imperatoranton / Северный лес](https://github.com/imperatoranton/severny-les). Original copyright and third-party notices are preserved in `index.html`. The project owner reports permission from the original author and the additional vehicle model rights holders for public, noncommercial hosting of the modified game; this does not grant further redistribution rights.
+
+## Vehicle models
+
+- **2011 Audi RS5 Coupe** — OUTPISTON (https://sketchfab.com/outpiston); original license: CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/); [source](https://sketchfab.com/3d-models/2011-audi-rs5-coupe-9c6e602402a140c188bf5e467899fb8d). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **1995 BMW M5 E34** — OUTPISTON (https://sketchfab.com/outpiston); original license: CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/); [source](https://sketchfab.com/3d-models/1995-bmw-m5-e34-3a556cdf709648579e639f87779b0314). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **2009 BMW M5 E60** — OUTPISTON (https://sketchfab.com/outpiston); original license: CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/); [source](https://sketchfab.com/3d-models/2009-bmw-m5-e60-cf06f6e9cdd74b1687e313c12ef8b529). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **Lada (VAZ) 2110** — nyranarod (https://sketchfab.com/nyranarod); original license: SKETCHFAB Standard (https://sketchfab.com/licenses); [source](https://sketchfab.com/3d-models/lada-vaz-2110-6622502050b548ef85796886f319dc99). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **1994 Toyota Markii jzx90** — jdmlover173 (https://sketchfab.com/jdmlover173); original license: CC-BY-NC-ND-4.0 (http://creativecommons.org/licenses/by-nc-nd/4.0/); [source](https://sketchfab.com/3d-models/1994-toyota-markii-jzx90-517e0f2c85d74ca9837c13a6d6bf5d31). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **Mercedes S-Class** — dmas (https://sketchfab.com/dmastero); original license: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); [source](https://sketchfab.com/3d-models/mercedes-s-class-581e6ce2ba48448a96dc3512d9385bc2). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **Subaru Impreza 22B STI 1998 | www.vecarz.com** — vecarz (https://sketchfab.com/heynic); original license: CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/); [source](https://sketchfab.com/3d-models/subaru-impreza-22b-sti-1998-wwwvecarzcom-20512df95cdf4114aa50b6005b5290a3). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+- **Lada 2107** — Aslan (https://sketchfab.com/Aslan_); original license: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); [source](https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037). The model is integrated with modifications to rendering, textures or controls; original model attribution is preserved. Separate permission for restricted assets is reported by the project owner.
+
+## Campaign NPCs and voice
+
+Original campaign NPCs: created for this mod in Blender with MakeHuman CC0 anatomical base and skin assets; custom outfits and meshes. Male voice clips: Piper Russian dmitri and denis (CC0 model datasets); female clips: Silero Russian v4_ru (noncommercial). No model weights included.
+
+## Libraries
+
+Three.js r187 (MIT); flag-icons 7.9.0 (MIT). Full original notices in `index.html`. No donations or sales.
