@@ -175,19 +175,12 @@ CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
       // FIX37 Recovery + FIX40: driver apparel and third-person view applied to both packed variants.
       const marker='<!-- SEVERNY_AUDI_HELPER -->';
       if(markup.includes(marker)){
-        const model=await decode('slAudiGLB');
+        const globals={slAudiGLB:'severAudiGLB',slBMWGLB:'severnyBMWGLB',slLadaGLB:'severLadaGLB',slE60GLB:'severE60GLB',slVaz7GLB:'severVaz7GLB',slSubaruGLB:'severSubaruGLB',slMarkIIGLB:'severMarkIIGLB',slSClassGLB:'severSClassGLB'};
+        for(const [id,key] of Object.entries(globals))window[key]=await decode(id);
         const helper=await helperCode('slAudiHelper');
-        const bmw=await decode('slBMWGLB');
-        const lada=await decode('slLadaGLB');
-        const e60=await decode('slE60GLB');
-        const vaz7=await decode('slVaz7GLB');
-        const subaru=await decode('slSubaruGLB');
-        const markii=await decode('slMarkIIGLB');
-        const sclass=await decode('slSClassGLB');
-        if(!model||!helper)throw Error('Модель Audi отсутствует.');
-        const code=helper.replaceAll('<'+'/script','<\\/script');
         const newHelpers=await helperCode('slFix26Helpers');
-        markup=markup.replace(marker,()=>'<script>window.severAudiGLB='+JSON.stringify(model)+';'+(bmw?'window.severnyBMWGLB='+JSON.stringify(bmw)+';':'')+(lada?'window.severLadaGLB='+JSON.stringify(lada)+';':'')+'window.severE60GLB='+JSON.stringify(e60)+';'+'window.severVaz7GLB='+JSON.stringify(vaz7)+';'+'window.severSubaruGLB='+JSON.stringify(subaru)+';'+'window.severMarkIIGLB='+JSON.stringify(markii)+';'+'window.severSClassGLB='+JSON.stringify(sclass)+';'+String.fromCharCode(10)+code+String.fromCharCode(10)+newHelpers.replaceAll('<'+'/script','<\\\\/script')+'<'+'/script>');
+        if(!window.severAudiGLB||!helper)throw Error('Модель Audi отсутствует.');
+        markup=markup.replace(marker,()=>'<script>'+helper.replaceAll('<'+'/script','<\\/script')+String.fromCharCode(10)+newHelpers.replaceAll('<'+'/script','<\\/script')+'<'+'/script>');
       }
       if(!/<!doctype html>/i.test(markup)||!markup.includes('</html>'))throw Error('Не удалось распаковать игровую страницу.');
       // Execute the selected page at the original file URL, with real top-level
