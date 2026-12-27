@@ -84,5 +84,11 @@
     "bytes": 202944,
     "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
     "gzip": false
+  },
+  "sl57Patch": {
+    "path": "./sl57Patch.gz",
+    "bytes": 8272,
+    "sha256": "4d01c92c0da2e0c645dba7513f7983b3af088f1dcc232550a2a33d16e7070715",
+    "gzip": true
   }
 }
