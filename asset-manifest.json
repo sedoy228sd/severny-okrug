@@ -132,10 +132,22 @@
     "sha256": "40452d6ebbf6a84a18aed27f0bf487c054e203d6df296ff411d3996292005d63",
     "gzip": true
   },
-  "sl83Patch": {
-    "path": "./sl83Patch.gz",
-    "bytes": 906631,
-    "sha256": "235896d0a58c01c2e46d681867f022bed25159009b09ee87f92c728a416c3028",
+  "sl85Patch": {
+    "path": "./sl85Patch.gz",
+    "bytes": 2425338,
+    "sha256": "099ba43d5305015f87bcad7bef1dd70f97f371a0492dba23b68b82588470ce9c",
     "gzip": true
+  },
+  "slJZX100GLB": {
+    "path": "./slJZX100GLB86.gz",
+    "bytes": 5624639,
+    "sha256": "24c96ea512189799d15867fa9d1c43308d35724b41103a885a6ee24a908e200f",
+    "gzip": true
+  },
+  "slJZX100Helper": {
+    "path": "./slJZX100Helper.bin",
+    "bytes": 13041,
+    "sha256": "afb740b733c4a27e28da00081fabbbdd746dfeb2424a8392704b9adf131ec573",
+    "gzip": false
   }
 }

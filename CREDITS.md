@@ -40,3 +40,19 @@ User-supplied MKAD_1to1.zip (game reconstruction, 108.9 km); 33 streamed mesh se
 - **Персонаж** — Haruck, CC BY 4.0, https://sketchfab.com/3d-models/b977c6a98f9a45da8cbb712c90413989 — adapted with reduced-detail meshes, independently recolorable clothing and procedural skeletal animation.
 - **First Person hands rigged** — DavidFischer, CC BY 4.0, https://sketchfab.com/3d-models/first-person-hands-rigged-547a45535f0c4fe787948f7a7a6a88db — cropped forearms; original hands retargeted to driving poses.
 - License: https://creativecommons.org/licenses/by/4.0/
+
+### Road traffic (FIX84)
+
+- Source: `Russian_Traffic_OBJ.zip`, supplied by the project owner. Includes
+  12 stylized Russian vehicle models, `LOD0` and `LOD1` OBJ/MTL pairs,
+  wheel-pivot and dimensions CSV files, and `README_RU.txt` (approximate
+  dimensions, fictional license plates, opaque windows; separate wheel geometry).
+- Adapted for this game by changing the coordinate convention, quantizing
+  positions, preserving the original material colours and both source LODs,
+  and adding GPU instances, wheel motion and deterministic room traffic.
+- The supplied archive does not name a separate artist or state a license;
+  no claim of third-party authorship or external licensing is made here.
+
+### Toyota Mark II JZX100 (FIX85)
+
+- Source: `MarkII_JZX100.glb` supplied by the project owner (embedded generator: Blender 4.3.2 | Toyota Mark II JZX100 | original mesh). Adapted orientation, cockpit camera, steering and wheel pivots, materials and tuning for this game. The source does not identify a separate author or license.
