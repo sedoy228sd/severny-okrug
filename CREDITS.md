@@ -58,3 +58,7 @@ User-supplied MKAD_1to1.zip (game reconstruction, 108.9 km); 33 streamed mesh se
 - Source: `MarkII_JZX100.glb` supplied by the project owner (embedded generator: Blender 4.3.2 | Toyota Mark II JZX100 | original mesh). Adapted orientation, cockpit camera, steering and wheel pivots, materials and tuning for this game. The source does not identify a separate author or license.
 
 - ВАЗ-2114 Samara: модель из предоставленного пользователем VAZ_2114_Pack.zip (Lite); внутренние детали кузова и моторный отсек доработаны для проекта.
+
+### Mercedes-AMG CLS 63 (FIX93)
+- Source: [mersedes cls 63](https://sketchfab.com/3d-models/mersedes-cls-63-wwwvecarzcom-a5e6b676eb484211bf13d9fa48bb2c51), by [Nic](https://sketchfab.com/heynic), under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Original GLB preserved; independently authored adapter provides transforms, controls, visual tuning and camera rig. Any adaptation of the model is available on the same CC BY-SA 4.0 terms.
+- Road map inspired by photographic references: [Ахун-гора](https://privetsochi.ru/blog/walking/25670.html), [road surface photo, 2022](https://privetsochi.ru/blog/sitiproblem/91056.html). Original procedural geometry and textures, not a 1:1 reconstruction or assertion about the current road.
