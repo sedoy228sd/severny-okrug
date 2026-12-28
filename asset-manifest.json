@@ -163,9 +163,9 @@
     "gzip": true
   },
   "slCLS63Helper": {
-    "path": "./slCLS63Helper.bin",
-    "bytes": 14789,
-    "sha256": "e0e6ef3d15c74618f66fa3d14e15c030de0f553b97a44a2dddd4e80ca6e60687",
+    "path": "./slCLS63Helper103.bin",
+    "bytes": 18617,
+    "sha256": "852771a37403fb3a0a53c33964bf52b8c6d045e8036cd1ace6a29f8de174bff1",
     "gzip": false
   },
   "slSkylineGLB": {
@@ -175,15 +175,15 @@
     "gzip": true
   },
   "slSkylineHelper": {
-    "path": "./slSkylineHelper.bin",
-    "bytes": 16293,
-    "sha256": "6436314e6e652ea037e9af6441f1e28ffdbff0755f793ea1263753c0f203fb64",
+    "path": "./slSkylineHelper103.bin",
+    "bytes": 21415,
+    "sha256": "7437c37ca73690e48fbbb97858a00fb340661687c13b53a89829a448742a5c55",
     "gzip": false
   },
-  "sl102Patch": {
-    "path": "./sl102Patch.gz",
-    "bytes": 2531027,
-    "sha256": "1d0c6121cf6544ebfd9dda3a002c030b3f4eeb262face1caa9c563cd6db6d3c6",
+  "sl103Patch": {
+    "path": "./sl103Patch.gz",
+    "bytes": 2531082,
+    "sha256": "2edc890e1170321e38dc31e367f12aa1119dccbecec17bf4df643d6bf75db9e0",
     "gzip": true
   }
 }
