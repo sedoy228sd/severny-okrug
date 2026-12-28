@@ -1,0 +1,429 @@
+/* Toyota Mark II JZX81 | www.vecarz.com, vecarz (CC BY-NC 4.0), source https://sketchfab.com/3d-models/toyota-mark-ii-jzx81-wwwvecarzcom-dd423a398f2b4d86904fe261b4c45346. Fit, texture-preserving adaptation and animated dashboard. */
+;(function installJZX81(root){
+ 'use strict';
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+ function payload(){try{return root.slJZX81GLB||root.parent?.slJZX81GLB||''}catch{return root.slJZX81GLB||''}}
+ function decodeGLB(value){
+  const s=value||payload();if(!s)throw Error('JZX81 GLB missing');
+  let raw;if(typeof s==='string'){if(typeof Uint8Array.fromBase64==='function')raw=Uint8Array.fromBase64(s);else{const decoded=atob(s);raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i)}}else raw=s instanceof Uint8Array?s:new Uint8Array(s);
+  const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+  if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid supplied JZX81 GLB');
+  let j=null,bin=null;for(let i=12;i+8<=raw.length;){const l=dv.getUint32(i,true),t=dv.getUint32(i+4,true);if(i+8+l>raw.length)throw Error('Truncated JZX81 GLB');const chunk=raw.subarray(i+8,i+8+l);if(t===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(chunk));else if(t===0x004e4942)bin=chunk;i+=8+l;}
+  if(!j||!bin)throw Error('JZX81 GLB lacks mesh data');return {j,bin};
+ }
+ function create(T,options={}){
+  const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabinMode=options.cabin!==false;
+  const group=new T.Group();group.name='Toyota Mark II JZX81 — supplied GLB';
+  const source=new T.Group();source.name='Original JZX81 source mesh, front -Z';group.add(source);
+  const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',TEXCOORD_2:'uv2',COLOR_0:'color',TANGENT:'tangent'};
+  function accessor(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Unexpected JZX81 accessor');
+   let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len);const getter={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[getter](q*stride+k*A.BYTES_PER_ELEMENT,true);}
+   return new T.BufferAttribute(data,n,!!a.normalized);
+  }
+  let disposed=false;const textureErrors=[],promises=[],ownedTex=new Set(),ownedMat=new Set(),ownedGeo=new Set();
+  const colorIndices=new Set();for(const m of j.materials){if(m.pbrMetallicRoughness?.baseColorTexture)colorIndices.add(m.pbrMetallicRoughness.baseColorTexture.index);if(m.emissiveTexture)colorIndices.add(m.emissiveTexture.index);}
+  const tex=j.textures.map((entry,i)=>{
+   const desc=j.images[entry.source],bv=j.bufferViews[desc.bufferView],start=bv.byteOffset??0,t=new T.Texture();ownedTex.add(t);
+   t.name='JZX81 provided texture '+i;t.flipY=false;t.colorSpace=colorIndices.has(i)?T.SRGBColorSpace:T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;
+   if(typeof Image!=='undefined'&&typeof URL!=='undefined'&&URL.createObjectURL)promises.push(new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(new Blob([bin.subarray(start,start+bv.byteLength)],{type:desc.mimeType||'image/png'}));img.onload=()=>{if(!disposed){t.image=img;t.needsUpdate=true;}URL.revokeObjectURL(url);resolve(true)};img.onerror=()=>{textureErrors.push(i);URL.revokeObjectURL(url);resolve(false)};img.src=url}));
+   return t;
+  });
+  const mapOf=info=>{if(!info)return null;const t=tex[info.index];if(t)t.channel=info.texCoord||0;return t;};
+  const mats=j.materials.map((m,i)=>{
+   const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],alpha=m.alphaMode==='BLEND',interior=i<33&&![2,12,18,24].includes(i),paint=[35,36].includes(i);
+   let metal=p.metallicFactor??1,rough=Math.max(.045,p.roughnessFactor??1);
+   if(interior){metal=Math.min(metal,.08);rough=Math.max(.72,rough);}
+   if(paint){metal=.43;rough=.26;} if(i===49){metal=.68;rough=.27;}
+   const params={name:m.name,color:new T.Color(b[0],b[1],b[2]),map:mapOf(p.baseColorTexture),metalness:metal,roughness:rough,side:m.doubleSided?T.DoubleSide:T.FrontSide,opacity:b[3],transparent:alpha&&!(cabinMode&&interior),depthWrite:!alpha||(cabinMode&&interior),alphaTest:m.alphaMode==='MASK'?(m.alphaCutoff??.5):cabinMode&&interior?.07:0};
+   if(m.normalTexture){params.normalMap=mapOf(m.normalTexture);const tr=m.normalTexture.extensions?.KHR_texture_transform;if(tr){params.normalMap.repeat.set(...(tr.scale||[1,1]));params.normalMap.offset.set(...(tr.offset||[0,0]));params.normalMap.rotation=tr.rotation||0;}if(m.normalTexture.scale!==undefined)params.normalScale=new T.Vector2(m.normalTexture.scale,m.normalTexture.scale);}
+   if(p.metallicRoughnessTexture){params.metalnessMap=mapOf(p.metallicRoughnessTexture);params.roughnessMap=params.metalnessMap;}
+   if(m.occlusionTexture)params.aoMap=mapOf(m.occlusionTexture);
+   if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveMap=mapOf(m.emissiveTexture);params.emissiveIntensity=Math.min(2.0,m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1);}
+   const Material=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
+   if(Material===T.MeshPhysicalMaterial){params.clearcoat=.6;params.clearcoatRoughness=.15;}
+   if(i===24||i===43){params.color=new T.Color(.30,.39,.45);params.map=null;params.opacity=i===43?.22:.18;params.transparent=true;params.depthWrite=false;params.alphaTest=0;params.metalness=.1;params.roughness=.08;}
+   if(i===13&&cabinMode){params.transparent=true;params.opacity=.08;params.depthWrite=false;params.alphaTest=0;}
+   if(i===12||i===2||i===1){params.emissive=new T.Color(.85,.85,.85);params.emissiveMap=params.map;params.emissiveIntensity=i===1?.7:.45;params.depthWrite=i!==12;params.alphaTest=i===12?.05:0;params.transparent=i===12;}
+   if([35,36,49].includes(i))params.name=m.name.toLowerCase();
+   const mat=new Material(params);ownedMat.add(mat);if(params.transparent)mat.forceSinglePass=true;return mat;
+  });
+  const nodes=new Map(),parts={},instrumentMaterials=[],wheels=[];
+  let totalVerts=0,totalTris=0,hiddenGlass=0;
+  // Source glTF faces +Z; vehicle frame faces -Z. Rotate the model exactly
+  // 180° and translate its original bottom to road level. Never mirror x.
+  const transform=new T.Matrix4().makeTranslation(.0035,.019,-.1505).multiply(new T.Matrix4().makeRotationY(Math.PI));
+  const local=(x,y,z)=>V(x,y,z).applyMatrix4(transform);
+  function visit(i,parent){
+   const n=j.nodes[i],l=new T.Matrix4();
+   if(n.matrix)l.fromArray(n.matrix);else l.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));
+   const world=new T.Matrix4().multiplyMatrices(parent,l);
+   if(n.mesh!==undefined){
+    const list=[];
+    for(const p of j.meshes[n.mesh].primitives){
+     const g=new T.BufferGeometry();ownedGeo.add(g);
+     for(const [name,id] of Object.entries(p.attributes)){if(attrs[name])g.setAttribute(attrs[name],accessor(id));}
+     if(p.indices!==undefined)g.setIndex(accessor(p.indices));
+     const applied=new T.Matrix4().multiplyMatrices(transform,world);
+     g.applyMatrix4(applied);
+     if(applied.determinant()<0&&g.index){const a=g.index.array;for(let k=0;k<a.length;k+=3){const q=a[k+1];a[k+1]=a[k+2];a[k+2]=q;}}
+     g.computeBoundingBox();g.computeBoundingSphere();totalVerts+=g.attributes.position.count;totalTris+=(g.index?.count||g.attributes.position.count)/3;
+     const material=mats[p.material];const mesh=new T.Mesh(g,material);mesh.name='JZX81 '+(n.name||i);
+     mesh.castShadow=!material.transparent;mesh.receiveShadow=true;
+     // Original interior and exterior window layers share virtually the same
+     // triangles; suppress the inner copy at all times and let game glass film
+     // replace the external pane only from cockpit. Keep black trim.
+     if(i===118||(cabinMode&&i===291)){mesh.visible=false;mesh.castShadow=false;mesh.receiveShadow=false;hiddenGlass++;}
+     source.add(mesh);list.push(mesh);
+    }
+    nodes.set(i,list);
+   }
+   for(const c of n.children||[])visit(c,world);
+  }
+  for(const n of j.scenes[j.scene??0].nodes)visit(n,new T.Matrix4());
+  const mesh=id=>nodes.get(id)?.[0]||(()=>{throw Error('Missing JZX81 node '+id)})();
+  nodes.set(990,[mesh(291),mesh(264)]);
+  const size=new T.Box3().setFromObject(source,true).getSize(V());
+  const wheelCenter=local(-.3808,.7071,.3004),steerAxis=V(0,-.2668,.9637).normalize();
+  const fit={eye:{x:wheelCenter.x,y:1.106,z:.035,pitch:-.11},wheel:{x:wheelCenter.x,y:wheelCenter.y,z:wheelCenter.z,rx:.270,radius:.182},
+   glass:{center:local(.004,.987,.598).toArray(),normal:[0,.844,-.537],width:1.38,height:.63,sideHalfWidth:.73},
+   sideGlass:{left:{center:local(.727,.986,-.11).toArray(),normal:[-.94,.34,0]},right:{center:local(-.727,.986,-.11).toArray(),normal:[.94,.34,0]}},
+   halfW:size.x/2,halfL:size.z/2};
+  function moveTo(mesh,parent,center){
+   mesh.geometry.translate(-center.x,-center.y,-center.z);mesh.geometry.computeBoundingBox();mesh.geometry.computeBoundingSphere();parent.add(mesh);
+  }
+  const steering=new T.Group();steering.name='JZX81 original steering wheel';steering.position.copy(wheelCenter);source.add(steering);
+  for(const id of [152,155,158])moveTo(mesh(id),steering,wheelCenter);parts.steer=steering;
+  // Axle centres use source wheel axes, not arbitrary picture geometry.
+  // Disc rotates with tire; caliper remains in nonrotating hub.
+  for(const [ids,x,y,z,front] of [
+   [[312,316,162,295],.726,.276,1.36356,true],
+   [[321,325,166,299],.726,.2745,-1.42644,false],
+   [[330,334,170,303],-.724,.2825,1.36359,true],
+   [[339,343,174,307],-.724,.2805,-1.42641,false]
+  ]){
+   const c=local(x,y,z),hub=new T.Group(),roll=new T.Group();hub.name='wheel hub';roll.name='rotating wheel';hub.position.copy(c);hub.add(roll);source.add(hub);
+   ids.forEach((id,k)=>moveTo(mesh(id),k===3?hub:roll,c));wheels.push({hub,roll,front});
+  }
+  const gauges=[];
+  const dashAxis=V(0,.4924,.8703).normalize();
+  function gauge(ids,c,axis){
+   const center=local(...c),pivot=new T.Group();pivot.position.copy(center);source.add(pivot);
+   for(const id of ids)moveTo(mesh(id),pivot,center);
+   gauges.push({pivot,axis});
+  }
+  if(cabinMode){
+   gauge([9,12],[-.22023,.76005,.59721],dashAxis); // fuel
+   gauge([16,19],[-.44374,.75544,.59633],dashAxis); // rpm
+   gauge([23,26],[-.33003,.75343,.59539],dashAxis); // road speed
+   gauge([30],[-.61657,.87698,.52646],V(0,.30,.954).normalize()); // boost
+   gauge([34,37],[-.54695,.75816,.59674],dashAxis); // temperature
+   parts.gauges=mesh(73);
+   instrumentMaterials.push({material:mats[12],kind:2,where:'emissive'},{material:mats[1],kind:3,where:'emissive'},{material:mats[2],kind:2,where:'emissive'});
+  }
+  const lights={head:[],tail:[]};
+  function emissiveMaterial(id,color){
+   const m=mesh(id),a=m.material.clone();ownedMat.add(a);a.emissive.setRGB(...color);a.emissiveMap=a.map||null;m.material=a;return a;
+  }
+  for(const id of [228,231,237,243])lights.head.push(emissiveMaterial(id,[.87,.91,1]));
+  for(const id of [273,276])lights.tail.push(emissiveMaterial(id,[1,.03,.01]));
+  const sl70Parts={front:[189,192].map(id=>({mesh:mesh(id),remove:null})),rear:[195,198].map(id=>({mesh:mesh(id),remove:null})),hood:[{mesh:mesh(207),remove:null}],left:[],right:[]};
+  // Every triangle ordinal is in the original indexed geometry. The front
+  // lamp meshes are paired assemblies. Rear center garnish stays untouched.
+  function partMask(ids,sign,min=.005){
+   const out=[];
+   for(const id of ids){const o=mesh(id),g=o.geometry,p=g.attributes.position,a=g.index,remove=[];
+    for(let i=0;i<Math.floor((a?.count||p.count)/3);i++){
+     const x=(p.getX(a?a.getX(i*3):i*3)+p.getX(a?a.getX(i*3+1):i*3+1)+p.getX(a?a.getX(i*3+2):i*3+2))/3;
+     if(sign*x>min)remove.push(i);
+    }
+    if(remove.length)out.push({mesh:o,remove});
+   }
+   return out;
+  }
+  sl70Parts.headLeft=partMask([228,231,234,237,240,243],-1);
+  sl70Parts.headRight=partMask([228,231,234,237,240,243],1);
+  sl70Parts.tailLeft=partMask([267,270,273,276,279,282,285,288],-1,.25);
+  sl70Parts.tailRight=partMask([267,270,273,276,279,282,285,288],1,.25);
+  const diagnostics={sourceNodes:j.nodes.length,sourceMeshes:j.meshes.length,sourceVertices:totalVerts,sourceTriangles:totalTris,sourceTextures:tex.length,hiddenGlass,textureErrors,fit,dimensions:{length:size.z,width:size.x,height:size.y},groundMinY:0,front:'-Z',rightHandDrive:true,actualSteering:true,liveInstrumentPanel:cabinMode,sourceCredit:j.asset.extras};
+  group.userData.dimensions=diagnostics.dimensions;group.userData.approximate=false;
+  let oldT=null,spin=0;
+  function update(s={}){
+   if(disposed)return;const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.294)%(2*Math.PI);
+   steering.quaternion.setFromAxisAngle(steerAxis,clamp(num(s.angle),-9,9));
+   for(const {hub,roll,front} of wheels){hub.rotation.y=front?-clamp(num(s.delta),-.65,.65):0;roll.rotation.x=spin;}
+   const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm)),gear=s.gear===-1?'R':s.gear===0?'N':Number.isFinite(s.gear)?String(s.gear):'D';
+   if(cabinMode){const angles=[-1.10*clamp(num(s.fuelPct,.7),0,1),-4.72*clamp(rpm/9000,0,1),-4.72*clamp(kmh/180,0,1),-.8*clamp(num(s.throttle),0,1),-1.1*.55];gauges.forEach(({pivot,axis},i)=>pivot.quaternion.setFromAxisAngle(axis,angles[i]));}
+   const lamp=s.headlights!==false&&s.lights!==false;for(const m of lights.head)m.emissiveIntensity=lamp?1.0:0;for(const m of lights.tail)m.emissiveIntensity=(lamp?.52:0)+clamp(num(s.brake),0,1)*1.6;
+   Object.assign(diagnostics,{speedKph:kmh,rpm,gear,steeringRadians:num(s.angle),spin,headlightEmissive:lights.head[0].emissiveIntensity,tailEmissive:lights.tail[0].emissiveIntensity});
+  }
+  // Apply the live camera to the real supplied reflective surfaces. No
+  // free-floating glass rectangles. UV coordinates are computed separately
+  // for left/right mirrors from their actual source points.
+  const mirrors=[];
+  function setRearMirrorTexture(texture){
+   if(disposed||!cabinMode||!texture?.isTexture)return false;
+   if(!mirrors.length){
+    for(const id of [97,255]){
+     const o=mesh(id),g=o.geometry,p=g.attributes.position,uv=new Float32Array(p.count*2),bounds=id===97?[[g.boundingBox.min.x,g.boundingBox.max.x,g.boundingBox.min.y,g.boundingBox.max.y]]:[[-.98,-.79,.843,.955],[.79,.98,.843,.955]];
+     if(id===255){
+      for(const s of [-1,1]){const v=[Infinity,-Infinity,Infinity,-Infinity];for(let i=0;i<p.count;i++)if(p.getX(i)*s>0){v[0]=Math.min(v[0],p.getX(i));v[1]=Math.max(v[1],p.getX(i));v[2]=Math.min(v[2],p.getY(i));v[3]=Math.max(v[3],p.getY(i));}bounds[s>0?1:0]=v;}
+     }
+     for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),b=bounds[id===97?0:x>0?1:0];uv[i*2]=1-clamp((x-b[0])/Math.max(.001,b[1]-b[0]),0,1);uv[i*2+1]=clamp((y-b[2])/Math.max(.001,b[3]-b[2]),0,1);}
+     g.setAttribute('uv',new T.BufferAttribute(uv,2));
+     const mat=new T.MeshBasicMaterial({name:'JZX81 real live mirror face',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(mat);o.material=mat;mirrors.push(o);
+    }
+   }else for(const o of mirrors)o.material.map=texture;
+   diagnostics.rearMirrors=3;return true;
+  }
+  function removeStaticWipers(){if(!cabinMode)return 0;let count=0;for(const id of [355,359,363,367]){const m=mesh(id);m.visible=false;m.castShadow=false;count+=(m.geometry.index?.count||m.geometry.attributes.position.count)/3;}return count;}
+  function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();for(const t of ownedTex)t.dispose();ownedGeo.clear();ownedMat.clear();ownedTex.clear();}
+  update({speed:0,rpm:800,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);
+  const ready=Promise.all(promises).then(()=>{diagnostics.texturesLoaded=promises.length-textureErrors.length;return diagnostics;});
+  return {group,source,nodes,materials:mats,parts,fit,ready,diagnostics,update,setRearMirrorTexture,removeStaticWipers,dispose,instrumentMaterials,sl70Parts,wheels};
+ }
+ root.severJZX81={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);
+
+/* Porsche Taycan Turbo S — VückyZ, CC-BY-4.0, https://sketchfab.com/3d-models/porsche-taycan-turbo-s-project-cars-3-05d7951204e84686ba12625c66d7a8b7; adapted geometry fit. */
+;(function installTaycan(root){
+ 'use strict';
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+ function payload(){try{return root.slTaycanGLB||root.parent?.slTaycanGLB||''}catch{return root.slTaycanGLB||''}}
+ function decodeGLB(value){
+  const s=value||payload();if(!s)throw Error('Taycan GLB missing');
+  let raw;if(typeof s==='string'){if(typeof Uint8Array.fromBase64==='function')raw=Uint8Array.fromBase64(s);else{const decoded=atob(s);raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i)}}else raw=s instanceof Uint8Array?s:new Uint8Array(s);
+  const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+  if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid supplied Taycan GLB');
+  let j=null,bin=null;for(let i=12;i+8<=raw.length;){const l=dv.getUint32(i,true),t=dv.getUint32(i+4,true);if(i+8+l>raw.length)throw Error('Truncated Taycan GLB');const chunk=raw.subarray(i+8,i+8+l);if(t===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(chunk));else if(t===0x004e4942)bin=chunk;i+=8+l;}
+  if(!j||!bin)throw Error('Taycan GLB lacks mesh data');return {j,bin};
+ }
+ function create(T,options={}){
+  const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabinMode=options.cabin!==false;
+  const group=new T.Group();group.name='Porsche Taycan Turbo S — supplied GLB';
+  const source=new T.Group();source.name='Original Porsche Taycan source mesh, front -Z';group.add(source);
+  const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',TEXCOORD_2:'uv2',COLOR_0:'color',TANGENT:'tangent'};
+  function accessor(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Unexpected Taycan accessor');
+   let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len);const getter={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[getter](q*stride+k*A.BYTES_PER_ELEMENT,true);}
+   return new T.BufferAttribute(data,n,!!a.normalized);
+  }
+  let disposed=false;const textureErrors=[],promises=[],ownedTex=new Set(),ownedMat=new Set(),ownedGeo=new Set();
+  const colorIndices=new Set();for(const m of j.materials){if(m.pbrMetallicRoughness?.baseColorTexture)colorIndices.add(m.pbrMetallicRoughness.baseColorTexture.index);if(m.emissiveTexture)colorIndices.add(m.emissiveTexture.index);}
+  const tex=j.textures.map((entry,i)=>{
+   const desc=j.images[entry.source],bv=j.bufferViews[desc.bufferView],start=bv.byteOffset??0,t=new T.Texture();ownedTex.add(t);
+   t.name='Taycan provided texture '+i;t.flipY=false;t.colorSpace=colorIndices.has(i)?T.SRGBColorSpace:T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;
+   if(typeof Image!=='undefined'&&typeof URL!=='undefined'&&URL.createObjectURL)promises.push(new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(new Blob([bin.subarray(start,start+bv.byteLength)],{type:desc.mimeType||'image/png'}));img.onload=()=>{if(!disposed){t.image=img;t.needsUpdate=true;}URL.revokeObjectURL(url);resolve(true)};img.onerror=()=>{textureErrors.push(i);URL.revokeObjectURL(url);resolve(false)};img.src=url}));
+   return t;
+  });
+  const mapOf=info=>{if(!info)return null;const t=tex[info.index];if(t)t.channel=info.texCoord||0;return t;};
+  const mats=j.materials.map((m,i)=>{
+   const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],alpha=m.alphaMode==='BLEND',interior=[1,3,9,11,12,13,14,15,16,17,18,20,21,22,23,29,30].includes(i),paint=i===26;
+   let metal=p.metallicFactor??1,rough=Math.max(.045,p.roughnessFactor??1);
+   if(interior){metal=Math.min(metal,.08);rough=Math.max(.72,rough);}
+   if(paint){metal=.30;rough=.27;} if(i===31){metal=.43;rough=.31;} if(i===8){metal=.04;rough=.20;} if(i===24){metal=.08;rough=.29;}
+   const params={name:m.name,color:new T.Color(b[0],b[1],b[2]),map:mapOf(p.baseColorTexture),metalness:metal,roughness:rough,side:m.doubleSided?T.DoubleSide:T.FrontSide,opacity:b[3],transparent:alpha&&!(cabinMode&&interior),depthWrite:!alpha||(cabinMode&&interior),alphaTest:m.alphaMode==='MASK'?(m.alphaCutoff??.5):cabinMode&&interior?.07:0};
+   if(m.normalTexture){params.normalMap=mapOf(m.normalTexture);const tr=m.normalTexture.extensions?.KHR_texture_transform;if(tr){params.normalMap.repeat.set(...(tr.scale||[1,1]));params.normalMap.offset.set(...(tr.offset||[0,0]));params.normalMap.rotation=tr.rotation||0;}if(m.normalTexture.scale!==undefined)params.normalScale=new T.Vector2(m.normalTexture.scale,m.normalTexture.scale);}
+   if(p.metallicRoughnessTexture){params.metalnessMap=mapOf(p.metallicRoughnessTexture);params.roughnessMap=params.metalnessMap;}
+   if(m.occlusionTexture)params.aoMap=mapOf(m.occlusionTexture);
+   if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveMap=mapOf(m.emissiveTexture);params.emissiveIntensity=Math.min(2.0,m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1);}
+   const Material=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
+   if(Material===T.MeshPhysicalMaterial){params.clearcoat=.48;params.clearcoatRoughness=.19;}
+   const mat=new Material(params);ownedMat.add(mat);if(params.transparent)mat.forceSinglePass=true;return mat;
+  });
+  const masks={"3":{"gaugeGlass":[15,166]},"4":{"gauge":[0,156,192,10]},"5":{"glass":[0,137,436,26,551,402,1326,100,1572,348,1930,163,2515,71,2988,28,3073,35,3113,44,3220,9,3230,22,3265,5,3273,97,3387,2,3390,1,3392,11,3404,1,3414,578],"headLeft":[1023,285,1434,67,1530,4,1535,2,3370,15],"headRight":[2093,249,2422,93,3197,23,3405,8],"tailLeft":[137,124,1013,10,1308,3,1426,8,1501,29,1548,24,1920,10,3108,2,3111,2,3271,2],"tailRight":[2669,16,2717,72,2832,22,2910,50,3024,42,3164,9,3389,1,3391,1,3413,1]},"31":{"mirrorL":[5568,35],"mirrorR":[2126,35]},"35":{"front":[0,879,1228,443,1764,116,2117,642,3552,120,3806,98,3906,47,3958,343,4474,191,4700,869,6234,326,6579,4,6593,12,6606,23,6633,147,6807,81,6906,12,6985,1,6999,15,7019,27,7053,1,7058,10,7077,4]},"36":{"rear":[0,5124]},"37":{"left":[5910,235,8432,73,8604,891,11022,48,11881,343,12548,83,13829,2,13947,205,14163,17,19194,36,19339,15,19428,147,19605,63,19967,27,19995,8,20018,1,20060,1,20251,1,20274,1,20374,2,20377,5],"right":[3280,437,3977,534,14351,90,14933,486,15617,100,16262,112,17394,40,17516,116,17649,25,17867,42,17910,127,18792,3,18835,12,19838,9,20146,2,20156,58,20315,9,20326,2]},"38":{"rear":[5814,4154],"front":[2152,3662],"hood":[0,2152]},"33":{"headRight":[3919,63,4521,808,5500,72,5584,48,5700,3,6123,155,6410,3,7191,117,7416,485,7903,111,8018,4,8023,238,8263,208,8524,6,8568,25,8597,241,8843,21],"tailRight":[5329,171,5572,12,5632,68,5703,115,6045,78,7370,36,7408,8,8014,4,8022,1],"tailLeft":[3494,341,3984,55,4133,67,7145,8,8471,22],"headLeft":[710,346,1676,6,1771,218,2013,18,2037,271,2309,121,2640,118,2992,38,3032,462,4207,28,6437,132,6668,2,6724,7,6760,2,6788,60,6870,165,7105,40,8872,36,8910,209,9120,17,9138,4,9158,78,9238,112,9352,118]}};
+  const nodes=new Map(),parts={},instrumentMaterials=[],sl70Parts=Object.fromEntries(["front","rear","hood","left","right","headLeft","headRight","tailLeft","tailRight"].map(k=>[k,[]]));
+  const allGlass=[],mirrorSurfaces=[],headLights=[],tailLights=[],wheels=[];
+  let totalVerts=0,totalTris=0,hiddenGlass=0;
+  const sourceToGame=new T.Matrix4().makeScale(-.001,.001,-.001);sourceToGame.setPosition(0,.000704,0);
+  const center=V(-.364582,.873824,-.358025),steerAxis=V(0,.270,.96285).normalize();
+  const steering=new T.Group();steering.name='Porsche steering wheel';steering.position.copy(center);source.add(steering);parts.steer=steering;
+  for(const [x,z] of [[-.824,-1.44999],[.824,-1.44999],[-.805,1.44999],[.805,1.44999]]){
+    const hub=new T.Group(),roll=new T.Group();hub.position.set(x,.356478,z);hub.name='Taycan wheel hub';roll.name='Taycan rolling wheel';hub.add(roll);source.add(hub);wheels.push({hub,roll,front:z<0});
+  }
+  function cloneMat(base,name){const m=base.clone();m.name=name;ownedMat.add(m);return m;}
+  const frontMat=cloneMat(mats[24],'Taycan headlight source');frontMat.emissiveIntensity=.9;
+  const tailMat=cloneMat(mats[24],'Taycan rear light source');tailMat.emissiveIntensity=.55;
+  headLights.push(frontMat);tailLights.push(tailMat);
+  function geometry(p,matrix){
+    const g=new T.BufferGeometry();for(const [name,id] of Object.entries(p.attributes)){if(attrs[name])g.setAttribute(attrs[name],accessor(id));}
+    if(p.indices!==undefined)g.setIndex(accessor(p.indices));g.applyMatrix4(matrix);return g;
+  }
+  function slice(g,triangles){
+    const idx=g.index,ids=new Map(),vertices=[],ix=new Uint32Array(triangles.length*3);let cursor=0;
+    for(const t of triangles)for(let k=0;k<3;k++){const old=idx?idx.getX(t*3+k):t*3+k;if(!ids.has(old)){ids.set(old,vertices.length);vertices.push(old);}ix[cursor++]=ids.get(old);}
+    const out=new T.BufferGeometry();for(const [name,a] of Object.entries(g.attributes)){const ar=a.array,n=a.itemSize,packed=new ar.constructor(vertices.length*n);for(let i=0;i<vertices.length;i++)for(let q=0;q<n;q++)packed[i*n+q]=ar[vertices[i]*n+q];out.setAttribute(name,new T.BufferAttribute(packed,n,a.normalized));}out.setIndex(new T.BufferAttribute(ix,1));return out;
+  }
+  let panel=null,screenTex=null,ctx=null,lastDisplay='';
+  function attachGauge(mesh){
+    if(!cabinMode)return;
+    const g=mesh.geometry,a=g.attributes.position,uv=new Float32Array(a.count*2);
+    // Source's dashboard LCD is curved: map the screen directly onto its original
+    // triangulated surface, rather than a floating plane in front of the glass.
+    const minX=-.614341,maxX=-.115, minY=.856,maxY=.982;
+    for(let i=0;i<a.count;i++){uv[i*2]=clamp((a.getX(i)-minX)/(maxX-minX),0,1);uv[i*2+1]=clamp((a.getY(i)-minY)/(maxY-minY),0,1);}
+    if(typeof document!=='undefined'){
+      const c=document.createElement('canvas');c.width=1024;c.height=256;ctx=c.getContext('2d');screenTex=new T.CanvasTexture(c);screenTex.colorSpace=T.SRGBColorSpace;ownedTex.add(screenTex);
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
+      const m=new T.MeshBasicMaterial({name:'Taycan live original curved dashboard',map:screenTex,side:T.DoubleSide,toneMapped:false});ownedMat.add(m);mesh.material=m;instrumentMaterials.push({material:m,kind:2,where:'basic'});panel=mesh;parts.gauges=mesh;
+    }
+  }
+  function mount(g,mat,i,label){
+    ownedGeo.add(g);let material=mat;
+    if(i===32||i===33)material=label.startsWith('head')?frontMat:label.startsWith('tail')||i===32?tailMat:mat;
+    const o=new T.Mesh(g,material);o.name='Taycan node '+i+' '+label;o.castShadow=!material.transparent;o.receiveShadow=true;
+    if(g.attributes.color)material.vertexColors=true;
+    if(label.startsWith('wheel')){
+      const w=wheels[+label.slice(5)];g.translate(-w.hub.position.x,-w.hub.position.y,-w.hub.position.z);w.roll.add(o);
+    }else if(label==='steer'){
+      g.translate(-center.x,-center.y,-center.z);steering.add(o);
+    }else{source.add(o);}
+    if(label==='glass'){allGlass.push(o);if(cabinMode){o.visible=false;o.castShadow=false;hiddenGlass++;}}
+    if(label==='gaugeGlass'&&cabinMode){o.visible=false;o.castShadow=false;}
+    if(label==='gauge')attachGauge(o);
+    if(i===6||label.startsWith('mirror'))mirrorSurfaces.push(o);
+    if(sl70Parts[label])sl70Parts[label].push({mesh:o,remove:null});
+    totalVerts+=g.attributes.position.count;totalTris+=(g.index?.count||g.attributes.position.count)/3;
+    g.computeBoundingBox();g.computeBoundingSphere();return o;
+  }
+  function visit(i,parent){
+    const n=j.nodes[i],local=new T.Matrix4();if(n.matrix)local.fromArray(n.matrix);else local.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));const world=new T.Matrix4().multiplyMatrices(parent,local);
+    if(n.mesh!==undefined){
+      const list=[];for(const p of j.meshes[n.mesh].primitives){
+        if(p.mode!==undefined&&p.mode!==4)continue;const g=geometry(p,new T.Matrix4().multiplyMatrices(sourceToGame,world)),m=mats[p.material],N=(g.index?.count||g.attributes.position.count)/3;
+        const assigned=new Array(N).fill('body');
+        if(masks[i])for(const [label,runs] of Object.entries(masks[i]))for(let q=0;q<runs.length;q+=2)for(let k=runs[q];k<runs[q]+runs[q+1];k++)assigned[k]=label;
+        if([21,22].includes(i))assigned.fill('steer');
+        if([25,26,27,39,40].includes(i)){
+          const ps=g.attributes.position,ix=g.index;
+          for(let t=0;t<N;t++){let x=0,z=0;for(let k=0;k<3;k++){const v=ix?ix.getX(t*3+k):t*3+k;x+=ps.getX(v);z+=ps.getZ(v);}assigned[t]='wheel'+((z<0?0:2)+(x<0?0:1));}
+        }
+        // Remaining center rear lights emit independently of headlights.
+        if(i===33){const ps=g.attributes.position,ix=g.index;for(let t=0;t<N;t++)if(assigned[t]==='body'){let z=0;for(let k=0;k<3;k++)z+=ps.getZ(ix.getX(t*3+k));assigned[t]=z>0?'tailCenter':'headCenter';}}
+        const batches=new Map();for(let t=0;t<N;t++){if(!batches.has(assigned[t]))batches.set(assigned[t],[]);batches.get(assigned[t]).push(t);}
+        if(batches.size===1){const label=assigned[0];list.push(mount(g,m,i,label));}else{for(const [label,triangles] of batches)list.push(mount(slice(g,triangles),m,i,label));g.dispose();}
+      }nodes.set(i,list);
+    }for(const c of n.children||[])visit(c,world);
+  }
+  for(const n of j.scenes[j.scene??0].nodes)visit(n,new T.Matrix4());
+  nodes.set(990,allGlass);
+  const dim={length:5.0294,width:2.148,height:1.386};
+  const fit={eye:{x:-.365,y:1.155,z:.115,pitch:-.115},wheel:{x:center.x,y:center.y,z:center.z,rx:-.274,radius:.180},glass:{center:[0,1.105,-.691],normal:[0,.8835,-.4686],width:1.59,height:.977,sideHalfWidth:.75},sideGlass:{left:{center:[-.732,1.10,-.117],normal:[-.95,.31,0]},right:{center:[.732,1.10,-.117],normal:[.95,.31,0]}},halfW:1.074,halfL:2.515};
+  const diagnostics={sourceNodes:j.nodes.length,sourceMeshes:j.meshes.length,sourceVertices:totalVerts,sourceTriangles:totalTris,sourceTextures:tex.length,hiddenGlass,textureErrors,fit,dimensions:dim,groundMinY:0,front:'-Z',rightHandDrive:false,actualSteering:true,liveInstrumentPanel:!!panel,sourceCredit:j.asset.extras};
+  group.userData.dimensions=dim;group.userData.approximate=false;
+  function paintDisplay(kmh,rpm,gear){
+    if(!ctx)return;const sig=[Math.round(kmh),Math.round(rpm/50),gear].join(':');if(sig===lastDisplay)return;lastDisplay=sig;
+    ctx.fillStyle='#061219';ctx.fillRect(0,0,1024,256);
+    ctx.strokeStyle='#426f86';ctx.lineWidth=3;
+    for(const x of [180,512,844]){ctx.beginPath();ctx.arc(x,128,112,Math.PI*.2,Math.PI*1.8,true);ctx.stroke();}
+    ctx.fillStyle='#d5efff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 90px sans-serif';ctx.fillText(String(Math.round(kmh)),512,126);ctx.font='24px sans-serif';ctx.fillText('km/h',512,185);
+    ctx.font='24px sans-serif';ctx.fillText('P O W E R',180,66);ctx.strokeStyle='#72d5ff';ctx.lineWidth=7;ctx.beginPath();ctx.arc(180,128,94,Math.PI*.72,Math.PI*(.72+clamp(rpm/14000,0,1)*1.5));ctx.stroke();
+    ctx.fillStyle='#d5efff';ctx.font='bold 42px sans-serif';ctx.fillText(gear,844,126);ctx.font='19px sans-serif';ctx.fillText('DRIVE',844,176);
+    ctx.strokeStyle='#387788';ctx.lineWidth=2;ctx.strokeRect(4,4,1016,248);screenTex.needsUpdate=true;
+  }
+  let oldT=null,spin=0;
+  function update(s={}){
+    if(disposed)return;const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm)),gear=s.gear===-1?'R':s.gear===0?'N':Number.isFinite(s.gear)?String(s.gear):'D';paintDisplay(kmh,rpm,gear);
+    steering.quaternion.setFromAxisAngle(steerAxis,clamp(num(s.angle),-9,9));
+    const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.356)%(2*Math.PI);
+    for(const w of wheels){w.hub.rotation.y=w.front?-clamp(num(s.delta),-.65,.65):0;w.roll.rotation.x=spin;}
+    const lamp=s.headlights!==false&&s.lights!==false;for(const m of headLights)m.emissiveIntensity=lamp?1.35:0;for(const m of tailLights)m.emissiveIntensity=(lamp?.62:0)+clamp(num(s.brake),0,1)*1.6;
+    Object.assign(diagnostics,{speedKph:kmh,rpm,gear,spin,steeringRadians:num(s.angle),headlightEmissive:frontMat.emissiveIntensity,tailEmissive:tailMat.emissiveIntensity});
+  }
+  let mirrorMat=null;
+  function setRearMirrorTexture(texture){
+    if(disposed||!cabinMode||!texture?.isTexture)return false;
+    if(!mirrorMat){mirrorMat=new T.MeshBasicMaterial({name:'Taycan actual mirror surface',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(mirrorMat);
+      for(const o of mirrorSurfaces){const g=o.geometry,ps=g.attributes.position,b=g.boundingBox,uv=new Float32Array(ps.count*2);for(let i=0;i<ps.count;i++){uv[i*2]=1-clamp((ps.getX(i)-b.min.x)/Math.max(.00001,b.max.x-b.min.x),0,1);uv[i*2+1]=clamp((ps.getY(i)-b.min.y)/Math.max(.00001,b.max.y-b.min.y),0,1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));o.material=mirrorMat;}
+    }else mirrorMat.map=texture;
+    diagnostics.rearMirrors=mirrorSurfaces.length;return !!mirrorSurfaces.length;
+  }
+  function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();for(const t of ownedTex)t.dispose();ownedGeo.clear();ownedMat.clear();ownedTex.clear();}
+  update({speed:0,rpm:0,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);
+  const ready=Promise.all(promises).then(()=>{diagnostics.texturesLoaded=promises.length-textureErrors.length;return diagnostics;});
+  return {group,source,nodes,materials:mats,parts,fit,ready,diagnostics,update,setRearMirrorTexture,removeStaticWipers(){return 0;},dispose,instrumentMaterials,sl70Parts};
+ }
+ root.severTaycan={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);
+
+/* Adapted from 2025 Mercedes-Benz G-Class AMG G 63 by Ddiaz Design, CC BY-NC-SA 4.0. Original source https://sketchfab.com/3d-models/2025-mercedes-benz-g-class-amg-g-63-f583b5bfc17346c08573dc4f1edebefe . This adapted model asset and adapter are CC BY-NC-SA 4.0. */
+;(function(root){
+'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+function decodeGLB(value){
+ const s=value||root.slG63GLB||root.parent?.slG63GLB;if(!s)throw Error('G63 GLB missing');
+ const raw=typeof s==='string'?(Uint8Array.fromBase64?Uint8Array.fromBase64(s):Uint8Array.from(atob(s),x=>x.charCodeAt(0))):s instanceof Uint8Array?s:new Uint8Array(s),dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+ if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid G63 GLB');
+ const l=dv.getUint32(12,true),j=JSON.parse(new TextDecoder().decode(raw.subarray(20,20+l))),bin=raw.subarray(28+l);return {j,bin};
+}
+function create(T,options={}){
+ const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabin=options.cabin!==false;
+ const group=new T.Group(),source=new T.Group();group.name='Mercedes-AMG G 63 2025 — Ddiaz Design';source.name='Original G63 source';group.add(source);
+ const promises=[],ownedGeo=new Set(),ownedMat=new Set(),ownedTex=new Set(),textureErrors=[];let disposed=false;
+ const colorIndices=new Set();for(const m of j.materials){if(m.pbrMetallicRoughness?.baseColorTexture)colorIndices.add(m.pbrMetallicRoughness.baseColorTexture.index);if(m.emissiveTexture)colorIndices.add(m.emissiveTexture.index);}
+ const tex=j.textures.map((entry,i)=>{
+   const desc=j.images[entry.source],bv=j.bufferViews[desc.bufferView],start=bv.byteOffset??0,t=new T.Texture();ownedTex.add(t);
+   t.name='G63 source texture '+i;t.flipY=false;t.colorSpace=colorIndices.has(i)?T.SRGBColorSpace:T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;
+   if(typeof Image!=='undefined'&&typeof URL!=='undefined'&&URL.createObjectURL)promises.push(new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(new Blob([bin.subarray(start,start+bv.byteLength)],{type:desc.mimeType||'image/png'}));img.onload=()=>{if(!disposed){t.image=img;t.needsUpdate=true;}URL.revokeObjectURL(url);resolve(true)};img.onerror=()=>{textureErrors.push(i);URL.revokeObjectURL(url);resolve(false)};img.src=url;}));
+   return t;
+ });
+ const mapOf=info=>{if(!info)return null;const t=tex[info.index];if(t)t.channel=info.texCoord||0;return t;};
+ const mats=j.materials.map((m,i)=>{
+   const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],glass=i===5,paint=i===4,interior=i===11;
+   const params={name:m.name,color:new T.Color(b[0],b[1],b[2]),map:mapOf(p.baseColorTexture),metalness:paint?.42:interior?.12:i===0?.04:Math.min(p.metallicFactor??.65,.8),roughness:paint?.28:interior?.62:i===0?.78:Math.max(.15,p.roughnessFactor??.65),side:T.DoubleSide,transparent:glass,opacity:glass?.26:1,depthWrite:!glass};
+   if(glass){params.color=new T.Color(.26,.32,.38);params.roughness=.12;params.metalness=.05;}
+   if(m.normalTexture){params.normalMap=mapOf(m.normalTexture);params.normalScale=new T.Vector2(m.normalTexture.scale??1,m.normalTexture.scale??1);}
+   if(p.metallicRoughnessTexture){params.metalnessMap=mapOf(p.metallicRoughnessTexture);params.roughnessMap=params.metalnessMap;}
+   if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveMap=mapOf(m.emissiveTexture);params.emissiveIntensity=.1;}
+   const C=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;if(C===T.MeshPhysicalMaterial){params.clearcoat=.56;params.clearcoatRoughness=.19;}
+   const mat=new C(params);if(glass)mat.forceSinglePass=true;ownedMat.add(mat);return mat;
+ });
+ const nodes=new Map(),parts={},instrumentMaterials=[],wheels=[],removeParts=Object.fromEntries(['front','rear','hood','left','right','headLeft','headRight','tailLeft','tailRight'].map(x=>[x,[]]));
+ for(const [x,y,z,front] of [[-.836175,.396501,-1.521780,true],[.836176,.396501,-1.521780,true],[-.836311,.397110,1.379730,false],[.836312,.397110,1.379730,false]]){
+  const hub=new T.Group(),roll=new T.Group();hub.position.set(x,y,z);hub.add(roll);source.add(hub);wheels.push({hub,roll,front});
+ }
+ const steering=new T.Group(),center=V(-.39757545,1.26697838,-.45369952),axis=V(0,.3902,.92073).normalize();steering.position.copy(center);steering.name='G63 original steering';source.add(steering);parts.steer=steering;
+ const glass=[],frontLights=[],tailLights=[],mirrorSurfaces=[],displays=[];let totalVerts=0,totalTris=0;
+ const atr={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1'};
+ function attr(k){const a=j.accessors[k],b=j.bufferViews[a.bufferView],A=a.componentType===5126?Float32Array:Uint32Array,n=a.type==='VEC3'?3:a.type==='VEC2'?2:1;return new T.BufferAttribute(new A(bin.buffer,bin.byteOffset+(b.byteOffset||0),a.count*n).slice(),n);}
+ j.nodes.forEach((n,i)=>{
+  const p=j.meshes[n.mesh].primitives[0],g=new T.BufferGeometry(),part=n.extras.part,m=n.extras.mat;
+  for(const [a,id] of Object.entries(p.attributes))if(atr[a])g.setAttribute(atr[a],attr(id));g.setIndex(attr(p.indices));ownedGeo.add(g);
+  totalVerts+=g.attributes.position.count;totalTris+=g.index.count/3;
+  let mat=mats[m];
+  // Visible lamp primitives retain their original texture and independent emission.
+  if(m===6&&(/^(head|tail)/.test(part))){mat=mat.clone();ownedMat.add(mat);mat.emissive.setRGB(1,1,1);mat.emissiveIntensity=.1;(/^head/.test(part)?frontLights:tailLights).push(mat);}
+  const mesh=new T.Mesh(g,mat);mesh.name=n.name;mesh.castShadow=m!==5;mesh.receiveShadow=true;nodes.set(i,[mesh]);
+  if(part.startsWith('wheel')||part.startsWith('brake')){const w=wheels[Number(part.slice(5))];g.translate(-w.hub.position.x,-w.hub.position.y,-w.hub.position.z);(part.startsWith('wheel')?w.roll:w.hub).add(mesh);}
+  else if(part==='steer'){g.translate(-center.x,-center.y,-center.z);steering.add(mesh);}
+  else {source.add(mesh);if(part==='glass'){glass.push(mesh);if(cabin)mesh.visible=false;}if(part.startsWith('mirror'))mirrorSurfaces.push(mesh);if(part==='display')displays.push(mesh);}
+  if(removeParts[part])removeParts[part].push({mesh,remove:null});
+  g.computeBoundingBox();g.computeBoundingSphere();
+ });
+ nodes.set(990,glass);
+ const fit={eye:{x:-.3976,y:1.560,z:.075,pitch:-.135},wheel:{x:center.x,y:center.y,z:center.z,rx:-.401,radius:.191},glass:{center:[0,1.533,-.728],normal:[0,.53,-.848],width:1.55,height:.574,sideHalfWidth:.775},sideGlass:{left:{center:[-.80,1.476,-.30],normal:[-.99,.1,0]},right:{center:[.80,1.476,-.30],normal:[.99,.1,0]}},halfW:1.094,halfL:2.445};
+ const dim={length:4.8904,width:2.1873,height:1.9364},diagnostics={sourceNodes:682,sourceVertices:totalVerts,sourceTriangles:totalTris,sourceTextures:tex.length,textureErrors,fit,dimensions:dim,groundMinY:0,front:'-Z',rightHandDrive:false,actualSteering:true,hiddenGlass:cabin?glass.length:0,sourceCredit:'Ddiaz Design / CC BY-NC-SA 4.0'};
+ group.userData.dimensions=dim;group.userData.approximate=false;
+ function projectedUV(mesh){const g=mesh.geometry,p=g.attributes.position,b=g.boundingBox,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=clamp((p.getX(i)-b.min.x)/Math.max(1e-5,b.max.x-b.min.x),0,1);uv[i*2+1]=clamp((p.getY(i)-b.min.y)/Math.max(1e-5,b.max.y-b.min.y),0,1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));}
+ let canvas,ctx,displayTex,lastDisplay='';
+ if(cabin&&displays.length){
+   if(typeof document!=='undefined'){canvas=document.createElement('canvas');canvas.width=1024;canvas.height=224;ctx=canvas.getContext('2d');displayTex=new T.CanvasTexture(canvas);displayTex.colorSpace=T.SRGBColorSpace;ownedTex.add(displayTex);}
+   const m=new T.MeshBasicMaterial({name:'G63 live instrument panel',map:displayTex||null,color:displayTex?0xffffff:0x9caec6,toneMapped:false,side:T.DoubleSide});ownedMat.add(m);for(const d of displays){projectedUV(d);d.material=m;d.castShadow=false;}parts.gauges=displays[0];instrumentMaterials.push({material:m,kind:2,where:'basic'});diagnostics.liveInstrumentPanel=true;
+ }
+ function paint(kmh,rpm,gear){if(!ctx)return;const sig=[Math.round(kmh),Math.round(rpm/50),gear].join(':');if(sig===lastDisplay)return;lastDisplay=sig;
+  ctx.fillStyle='#080e16';ctx.fillRect(0,0,1024,224);
+  const gauge=(x,max,value,step,scale)=>{const y=126,r=91;ctx.strokeStyle='#b9daef';ctx.fillStyle='#e3f3ff';for(let i=0;i<=max/step;i++){const a=(135+i/(max/step)*270)*Math.PI/180;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*(r-12),y+Math.sin(a)*(r-12));ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);ctx.lineWidth=3;ctx.stroke();ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i*step),x+Math.cos(a)*(r-26),y+Math.sin(a)*(r-26));}const a=(135+clamp(value/max,0,1)*270)*Math.PI/180;ctx.strokeStyle='#fa493e';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(a)*(r-14),y+Math.sin(a)*(r-14));ctx.stroke();};
+  gauge(164,260,kmh,20);gauge(424,8,rpm/1000,1);ctx.fillStyle='#d5eeff';ctx.font='bold 43px monospace';ctx.textAlign='center';ctx.fillText(String(Math.round(kmh)),512,57);ctx.font='22px sans-serif';ctx.fillText('km/h',512,82);ctx.font='bold 38px monospace';ctx.fillText(gear,512,180);
+  ctx.strokeStyle='#124f7c';ctx.lineWidth=3;ctx.strokeRect(685,29,301,165);ctx.fillStyle='#e1e9f2';ctx.font='bold 30px sans-serif';ctx.fillText('AMG',835,88);ctx.font='20px sans-serif';ctx.fillText('G 63',835,124);ctx.strokeStyle='#54b6df';ctx.beginPath();ctx.moveTo(709,166);ctx.lineTo(961,166);ctx.stroke();displayTex.needsUpdate=true;
+ }
+ let oldT=null,spin=0;
+ function update(s={}){if(disposed)return;const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.395)%(Math.PI*2);for(const w of wheels){w.hub.rotation.y=w.front?-clamp(num(s.delta),-.65,.65):0;w.roll.rotation.x=spin;}steering.quaternion.setFromAxisAngle(axis,clamp(num(s.angle),-9,9));const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm)),gear=s.gear===-1?'R':s.gear===0?'N':Number.isFinite(s.gear)?String(s.gear):'D';paint(kmh,rpm,gear);const lamp=s.headlights!==false&&s.lights!==false;for(const m of frontLights)m.emissiveIntensity=lamp?1.2:0;for(const m of tailLights)m.emissiveIntensity=(lamp?.45:0)+clamp(num(s.brake),0,1)*1.3;Object.assign(diagnostics,{speedKph:kmh,rpm,gear,spin,steeringRadians:num(s.angle)});}
+ const mirrors=[];function setRearMirrorTexture(texture){if(disposed||!cabin||!texture?.isTexture)return false;
+  if(!mirrors.length){for(const o of mirrorSurfaces){projectedUV(o);const m=new T.MeshBasicMaterial({name:'G63 original live mirror face',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(m);o.material=m;mirrors.push(o);}}
+  else for(const o of mirrors)o.material.map=texture;diagnostics.rearMirrors=mirrors.length;return !!mirrors.length;
+ }
+ function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();for(const t of ownedTex)t.dispose();}
+ update({speed:0,rpm:800,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);
+ const ready=Promise.all(promises).then(()=>{diagnostics.texturesLoaded=promises.length-textureErrors.length;return diagnostics});
+ return {group,source,nodes,materials:mats,parts,fit,ready,diagnostics,update,setRearMirrorTexture,dispose,instrumentMaterials,sl70Parts:removeParts,wheels};
+}
+root.severG63={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);

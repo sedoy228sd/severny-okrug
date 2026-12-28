@@ -30,3 +30,8 @@ Three.js r187 (MIT); flag-icons 7.9.0 (MIT). Full original notices in `index.htm
 ## MKAD map (FIX67)
 
 User-supplied MKAD_1to1.zip (game reconstruction, 108.9 km); 33 streamed mesh sectors and shared textures, adapted to the longitudinal driving engine. The source ring outline is retained in the minimap; junctions are scenic, not full navigable interchanges. Source archive credits: published contour example ebritanica, Wikipedia Moscow Ring Road, molnet.ru route schematic.
+
+## FIX70 additional vehicle models
+- Toyota Mark II JZX81 — [vecarz](https://sketchfab.com/heynic), [source](https://sketchfab.com/3d-models/toyota-mark-ii-jzx81-wwwvecarzcom-dd423a398f2b4d86904fe261b4c45346), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Converted for use in the noncommercial game (rig, transforms, simplified buffers).
+- Porsche Taycan Turbo S (Project Cars 3) — [VückyZ](https://sketchfab.com/vuckyz123), [source](https://sketchfab.com/3d-models/porsche-taycan-turbo-s-project-cars-3-05d7951204e84686ba12625c66d7a8b7), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) as stated by the model uploader. Source title references Project Cars 3; original rights remain with their respective owners. Game integration adds wheel rig, instrument display, and vehicle controls.
+- Mercedes-AMG G 63 2025 — [Ddiaz Design](https://sketchfab.com/ddiaz-design), [source](https://sketchfab.com/3d-models/2025-mercedes-benz-g-class-amg-g-63-f583b5bfc17346c08573dc4f1edebefe), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The separately distributed adapted Mercedes model asset (slG63GLB70.gz) is licensed under the same CC BY-NC-SA 4.0; batched geometry and fitted rig. 
