@@ -144,12 +144,6 @@
     "sha256": "afb740b733c4a27e28da00081fabbbdd746dfeb2424a8392704b9adf131ec573",
     "gzip": false
   },
-  "sl87Patch": {
-    "path": "./sl87Patch.gz",
-    "bytes": 2429503,
-    "sha256": "8576b251f205c7766171a5896232a41d76426619d21d75675b2420e0041bfaa7",
-    "gzip": true
-  },
   "slVaz2114GLB": {
     "path": "./slVaz2114GLB87.gz",
     "bytes": 2193918,
@@ -161,5 +155,11 @@
     "bytes": 20115,
     "sha256": "adf814d8b09e084fbeb8ff6c9123c55b9ca24e22d46ce36d983ec61ef668c731",
     "gzip": false
+  },
+  "sl88Patch": {
+    "path": "./sl88Patch.gz",
+    "bytes": 2430079,
+    "sha256": "d642577b55200fd73a9d57484372a6c611f14b9d41d28e3ca81ab71dbbeb96c4",
+    "gzip": true
   }
 }
