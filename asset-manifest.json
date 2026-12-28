@@ -156,10 +156,10 @@
     "sha256": "adf814d8b09e084fbeb8ff6c9123c55b9ca24e22d46ce36d983ec61ef668c731",
     "gzip": false
   },
-  "sl89Patch": {
-    "path": "./sl89Patch.gz",
-    "bytes": 2446096,
-    "sha256": "eae6dc84c36fd31d823aff4017f4966a1c4e24901c9099968a8a17908ba6074a",
+  "sl90Patch": {
+    "path": "./sl90Patch.gz",
+    "bytes": 2447043,
+    "sha256": "1b2bbbc7aa4e108df35c60a60e6721305c22d8097c762d73010539a3c477608c",
     "gzip": true
   }
 }
