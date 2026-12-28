@@ -156,10 +156,10 @@
     "sha256": "adf814d8b09e084fbeb8ff6c9123c55b9ca24e22d46ce36d983ec61ef668c731",
     "gzip": false
   },
-  "sl91Patch": {
-    "path": "./sl91Patch.gz",
-    "bytes": 2447392,
-    "sha256": "21af53b5511963006df4e23eea298ef715cb96298b7f1a35c7bba329158fcf4e",
+  "sl92Patch": {
+    "path": "./sl92Patch.gz",
+    "bytes": 2468744,
+    "sha256": "80f40dd88d8c907909b038ba90a07ea0c9abb98e339bac0e3430bb41ea2ad7c4",
     "gzip": true
   }
 }
