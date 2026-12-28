@@ -132,10 +132,10 @@
     "sha256": "40452d6ebbf6a84a18aed27f0bf487c054e203d6df296ff411d3996292005d63",
     "gzip": true
   },
-  "sl78Patch": {
-    "path": "./sl78Patch.gz",
-    "bytes": 890802,
-    "sha256": "73d9971b3002ef328618d3a73635ea812eb8003396acd3ddd40c7575eb51b418",
+  "sl79Patch": {
+    "path": "./sl79Patch.gz",
+    "bytes": 898070,
+    "sha256": "41c964001484371fff803ead3ae197f3cd9880a28d87dfb146ae8efe861c820f",
     "gzip": true
   }
 }
