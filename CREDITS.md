@@ -66,3 +66,10 @@ User-supplied MKAD_1to1.zip (game reconstruction, 108.9 km); 33 streamed mesh se
 ### Nissan Skyline R34 GT-R (FIX102)
 
 - **2002 Nissan Skyline R34 GT-R** — [Ddiaz Design](https://sketchfab.com/ddiaz-design), [source model](https://sketchfab.com/3d-models/2002-nissan-skyline-r34-gt-r-bb7b67852aee412eacc9c97270886a50), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). User-supplied GLB preserved; the adapter assembles the original meshes, fits right-hand-drive cockpit controls, separates the wheel/steering pivots, and applies game-compatible materials and lighting. The separately distributed model and any adapted model geometry are available under the same CC BY-NC-SA 4.0 terms. Noncommercial use only.
+
+### BMW M5 F90 Competition and BMW M5 F10 (FIX104)
+
+- **2021 BMW M5 Competition (F90)** — [Ddiaz Design](https://sketchfab.com/ddiaz-design), [source model](https://sketchfab.com/3d-models/2021-bmw-m5-competition-29a4c13761cb40e6a050871bd40a0963), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **2012 BMW M5 (F10)** — [OUTPISTON](https://sketchfab.com/outpiston), [source model](https://sketchfab.com/3d-models/2012-bmw-m5-f10-38efd63f3081450a8737e5c2dd9838fd), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+Both GLB files are preserved as supplied by the user. Game adapters assemble original geometry with game-compatible transforms, working wheel/steering pivots, cockpit instruments, mirrors, lighting and tuning. The original model and its adaptations are distributed under their respective CC BY-NC-SA 4.0 license, for noncommercial use only.

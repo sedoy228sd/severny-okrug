@@ -180,10 +180,34 @@
     "sha256": "7437c37ca73690e48fbbb97858a00fb340661687c13b53a89829a448742a5c55",
     "gzip": false
   },
-  "sl103Patch": {
-    "path": "./sl103Patch.gz",
-    "bytes": 2531082,
-    "sha256": "2edc890e1170321e38dc31e367f12aa1119dccbecec17bf4df643d6bf75db9e0",
+  "slF90Helper": {
+    "path": "./slF90Helper104.bin",
+    "bytes": 20648,
+    "sha256": "65f4fdb4d1f372bb4659bf2e221b43b458f501b4ecb2e8725942b9baee821aec",
+    "gzip": false
+  },
+  "slF90GLB": {
+    "path": "./slF90GLB104.gz",
+    "bytes": 4030301,
+    "sha256": "333a0f659ff74cb667b76233c54b019172e27ecbe37eda91b2c63f576ef76fbf",
+    "gzip": true
+  },
+  "slF10Helper": {
+    "path": "./slF10Helper104.bin",
+    "bytes": 14288,
+    "sha256": "5bbd524626edb76cff6ee0c9e845888e3ed7eebed9ae2540beca21ba1174ccb0",
+    "gzip": false
+  },
+  "slF10GLB": {
+    "path": "./slF10GLB104.gz",
+    "bytes": 5916017,
+    "sha256": "bf52fcbf148ed0f4cffe2eb434380c13b550d5459c1db2bad2fb100edd9561c3",
+    "gzip": true
+  },
+  "sl104Patch": {
+    "path": "./sl104Patch.gz",
+    "bytes": 2532750,
+    "sha256": "58af0de596871a9bb1012124245e57ab6b9353e210d3a0e61e4e947f9eff7fb4",
     "gzip": true
   }
 }
