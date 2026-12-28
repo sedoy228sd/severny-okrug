@@ -144,10 +144,22 @@
     "sha256": "afb740b733c4a27e28da00081fabbbdd746dfeb2424a8392704b9adf131ec573",
     "gzip": false
   },
-  "sl86Patch": {
-    "path": "./sl86Patch.gz",
-    "bytes": 2428621,
-    "sha256": "91e85c9ec634094252d383cad0d9f86cf631b6023f6857d39b01826f9d8149cc",
+  "sl87Patch": {
+    "path": "./sl87Patch.gz",
+    "bytes": 2429503,
+    "sha256": "8576b251f205c7766171a5896232a41d76426619d21d75675b2420e0041bfaa7",
     "gzip": true
+  },
+  "slVaz2114GLB": {
+    "path": "./slVaz2114GLB87.gz",
+    "bytes": 2193918,
+    "sha256": "2a509f231b5ede7e6aa83b1121ae79b804432d9346a53370e031a62834d04f6f",
+    "gzip": true
+  },
+  "slVaz2114Helper": {
+    "path": "./slVaz2114Helper.bin",
+    "bytes": 20115,
+    "sha256": "adf814d8b09e084fbeb8ff6c9123c55b9ca24e22d46ce36d983ec61ef668c731",
+    "gzip": false
   }
 }

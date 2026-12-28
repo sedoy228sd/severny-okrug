@@ -1,0 +1,135 @@
+/* VAZ-2114 Samara — original Blender mesh supplied by the user; no third-party metadata was included. Model-space adaptation for Северный округ. */
+;(function installVaz2114(root){
+'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+function payload(){try{return root.slVaz2114GLB||root.parent?.slVaz2114GLB||''}catch{return root.slVaz2114GLB||''}}
+function decodeGLB(value){
+ const s=value||payload();if(!s)throw Error('Missing Vaz2114 model');
+ let raw;if(typeof s==='string'){if(typeof Uint8Array.fromBase64==='function')raw=Uint8Array.fromBase64(s);else{const decoded=atob(s);raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i)}}else raw=s instanceof Uint8Array?s:new Uint8Array(s);
+ const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+ if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid supplied Vaz2114 GLB');
+ let j=null,bin=null;for(let i=12;i+8<=raw.length;){const l=dv.getUint32(i,true),t=dv.getUint32(i+4,true);if(i+8+l>raw.length)throw Error('Truncated Vaz2114 GLB');const chunk=raw.subarray(i+8,i+8+l);if(t===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(chunk));else if(t===0x004e4942)bin=chunk;i+=8+l;}
+ if(!j||!bin)throw Error('Vaz2114 GLB lacks mesh data');return {j,bin};
+}
+function create(T,options={}){
+ const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabinMode=options.cabin!==false,group=new T.Group(),source=new T.Group();
+ group.name='VAZ-2114 Samara — supplied original mesh';source.name='Vaz2114 source, front -Z';group.add(source);
+ const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',COLOR_0:'color',TANGENT:'tangent'};
+ function acc(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Unexpected Vaz2114 accessor');
+ let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len),get={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[get](q*stride+k*A.BYTES_PER_ELEMENT,true);}return new T.BufferAttribute(data,n,!!a.normalized);}
+ let disposed=false,triangles=0,vertices=0;
+ const ownedGeo=new Set(),ownedMat=new Set(),nodes=new Map(),parts={},wheels=[];
+ const mats=j.materials.map((m,i)=>{
+  const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],paint=i===7,glass=[4,25,26].includes(i),alpha=m.alphaMode==='BLEND';
+  const params={name:i===7?'vaz2114_body':m.name,color:new T.Color(...b.slice(0,3)),metalness:paint?.43:p.metallicFactor??0,roughness:paint?.25:Math.max(.055,p.roughnessFactor??.65),side:alpha||glass||m.doubleSided?T.DoubleSide:T.FrontSide,opacity:glass&&cabinMode?.09:b[3],transparent:alpha,depthWrite:!alpha,alphaTest:0};
+  if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveIntensity=m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1;}
+  const M=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;if(M===T.MeshPhysicalMaterial)Object.assign(params,{clearcoat:.6,clearcoatRoughness:.14});
+  const material=new M(params);if(alpha)material.forceSinglePass=true;ownedMat.add(material);return material;
+ });
+ const rimMats=new Map(),rimNodes=new Set([70,71,72,73,80,81,82,83,89,90,91,92,98,99,100,101]);
+ function rimMat(i){if(!rimMats.has(i)){const m=mats[i].clone();m.name='vaz2114_rim';ownedMat.add(m);rimMats.set(i,m);}return rimMats.get(i);}
+ // Original front is -X; rotate world geometry -90° around Y, original tires sit on y=0.
+ const transform=new T.Matrix4().makeRotationY(-Math.PI/2),local=(x,y,z)=>V(x,y,z).applyMatrix4(transform);
+ function visit(i,parent){const n=j.nodes[i],l=new T.Matrix4();if(n.matrix)l.fromArray(n.matrix);else l.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));const world=new T.Matrix4().multiplyMatrices(parent,l);
+  if(n.mesh!==undefined){const list=[];for(const p of j.meshes[n.mesh].primitives){const g=new T.BufferGeometry();ownedGeo.add(g);for(const [name,id] of Object.entries(p.attributes))if(attrs[name])g.setAttribute(attrs[name],acc(id));if(p.indices!==undefined)g.setIndex(acc(p.indices));g.applyMatrix4(new T.Matrix4().multiplyMatrices(transform,world));g.computeBoundingBox();g.computeBoundingSphere();triangles+=(g.index?.count||g.attributes.position.count)/3;vertices+=g.attributes.position.count;
+  const material=rimNodes.has(i)?rimMat(p.material):mats[p.material],m=new T.Mesh(g,material);m.name='VAZ2114 '+n.name;m.userData.sl2114Material=p.material;m.castShadow=!material.transparent;m.receiveShadow=true;
+  // The main game owns the dynamic windshield film. Keep the exterior pane for exterior views.
+  if(cabinMode&&i===42){m.visible=false;m.castShadow=false;}
+  source.add(m);list.push(m);}nodes.set(i,list);}
+  for(const c of n.children||[])visit(c,world);
+ }
+ for(const i of j.scenes[j.scene??0].nodes)visit(i,new T.Matrix4());
+ const list=i=>nodes.get(i)||[],move=(o,p,c)=>{o.geometry.translate(-c.x,-c.y,-c.z);o.geometry.computeBoundingBox();o.geometry.computeBoundingSphere();p.add(o);};
+ function extract(o,tri){const g=o.geometry,idx=g.index,attrs=g.attributes,ids=[],remap=new Map(),out=[];for(const a of tri){for(let k=0;k<3;k++){const i=idx?idx.getX(a+k):a+k;if(!remap.has(i)){remap.set(i,ids.length);ids.push(i);}out.push(remap.get(i));}}const r=new T.BufferGeometry();for(const [name,p] of Object.entries(attrs)){const arr=new p.array.constructor(ids.length*p.itemSize);for(let n=0;n<ids.length;n++)for(let k=0;k<p.itemSize;k++)arr[n*p.itemSize+k]=p.array[ids[n]*p.itemSize+k];r.setAttribute(name,new T.BufferAttribute(arr,p.itemSize,p.normalized));}r.setIndex(out);r.computeBoundingBox();r.computeBoundingSphere();ownedGeo.add(r);return r;}
+ const size=new T.Box3().setFromObject(source,true).getSize(V()),fit={eye:{x:-.358,y:1.155,z:.115,pitch:-.116},wheel:{x:-.358,y:.804,z:-.211,rx:-Math.PI*24/180,radius:.187},glass:{center:[0,1.157,-.563],normal:[0,.825,-.565],width:1.37,height:.79,sideHalfWidth:.68},sideGlass:{left:{center:[-.74,1.12,-.15],normal:[-.95,.30,0]},right:{center:[.74,1.12,-.15],normal:[.95,.30,0]}},halfW:size.x/2,halfL:size.z/2};
+ nodes.set(990,[...list(42),...list(3),...list(41),...list(143),...list(147)]);
+ const steering=new T.Group(),steerCenter=V(-.358,.804,-.211),axis=V(0,Math.sin(Math.PI*24/180),Math.cos(Math.PI*24/180));steering.name='VAZ2114 original wheel';steering.position.copy(steerCenter);source.add(steering);for(let i=172;i<=177;i++)for(const o of list(i))move(o,steering,steerCenter);parts.steer=steering;
+ for(const [knuckle,start,end,rollStart,front] of [[76,67,74,70,true],[86,77,84,80,true],[95,87,93,89,false],[104,96,102,98,false]]){const c=local(...j.nodes[knuckle].translation),hub=new T.Group(),roll=new T.Group();hub.name='wheel hub';roll.name='rotating wheel';hub.position.copy(c);source.add(hub);hub.add(roll);for(let i=start;i<=end;i++)for(const o of list(i))move(o,i<rollStart?hub:roll,c);wheels.push({hub,roll,front});}
+ // The source is intentionally exterior + cabin only. Build the actual engine-bay cavity and reinforcement details under the removable panels.
+ const bay=new T.Group();bay.name='Samara transverse 8V engine bay and structural inner panels';source.add(bay);let internalCount=0;
+ const pm=(name,color,metalness=.1,roughness=.65)=>{const m=new T.MeshStandardMaterial({name:'Samara inner '+name,color,metalness,roughness});ownedMat.add(m);return m;};
+ const sheet=pm('body shell inner',0x515354,.55,.57),steel=pm('galvanised steel',0x8e9193,.78,.42),dark=pm('black rubber',0x171a1c,0,.86),cast=pm('cast block',0x6b6660,.5,.75),alum=pm('aluminium',0x909394,.62,.48),rust=pm('heat affected steel',0x775944,.65,.69),plastic=pm('plastic',0x292d30,0,.7),red=pm('battery red',0x91342c,0,.6),white=pm('reservoir',0xd1c9a8,0,.48),blue=pm('washer cap',0x31558e,0,.57),bronze=pm('brake hose',0x706247,.6,.54);
+ function geom(name,g,m,x,y,z,rx=0,ry=0,rz=0){ownedGeo.add(g);let o=new T.Mesh(g,m);o.name='VAZ2114 '+name;o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=o.receiveShadow=true;bay.add(o);internalCount++;return o;}
+ const box=(n,m,x,y,z,w,h,d,rx=0,ry=0,rz=0)=>geom(n,new T.BoxGeometry(w,h,d),m,x,y,z,rx,ry,rz);
+ const cyl=(n,m,x,y,z,r,h,rx=0,ry=0,rz=0,r2=r)=>geom(n,new T.CylinderGeometry(r,r2,h,16),m,x,y,z,rx,ry,rz);
+ function hose(name,m,points,r=.014){const path=new T.CatmullRomCurve3(points.map(p=>V(...p)));return geom(name,new T.TubeGeometry(path,15,r,8,false),m,0,0,0);}
+ // pressed steel floor, bulkhead, two longerons and the upper radiator support
+ box('engine compartment floor',sheet,0,.307,-1.30,1.22,.034,.95);box('front bulkhead',sheet,0,.54,-.808,1.30,.46,.042);
+ box('radiator support upper',sheet,0,.681,-1.842,1.41,.045,.086);box('radiator support lower',sheet,0,.369,-1.844,1.42,.09,.078);
+ for(const side of [-1,1]){
+  box('front boxed chassis rail',sheet,side*.54,.374,-1.34,.105,.15,1.02);
+  box('inner wing pressed ledge',sheet,side*.66,.725,-1.28,.157,.028,.97);
+  box('inner wing apron',sheet,side*.65,.56,-1.25,.04,.32,.94,0,0,side*.08);
+  cyl('strut tower',sheet,side*.53,.67,-1.185,.151,.22,0,0,0,.115);
+  cyl('strut mount plate',steel,side*.53,.798,-1.185,.104,.018);
+  cyl('mount center rubber',dark,side*.53,.813,-1.185,.056,.024);
+  for(let i=0;i<3;i++){let a=i*2*Math.PI/3;cyl('tower fastener',steel,side*.53+Math.cos(a)*.078,.815,-1.185+Math.sin(a)*.078,.009,.014);}
+  // Suspension stays where wheel tub stays. Springs are genuine 3D helix.
+  const sp=[];for(let i=0;i<=88;i++){let a=i/88*7*2*Math.PI;sp.push([side*.61+.052*Math.cos(a),.38+i/88*.28,-1.201+.052*Math.sin(a)]);}hose('front coil spring',dark,sp,.009);cyl('front damper',steel,side*.61,.48,-1.201,.021,.38);
+  box('side radiator bracket',sheet,side*.59,.52,-1.845,.074,.30,.043);
+  // Rear wings: inner quarter panel and chassis member, shock/coil spring, rear arch ledge.
+  box('rear quarter inner reinforcement',sheet,side*.57,.56,1.26,.055,.32,.73);
+  box('rear wheelhouse upper flange',sheet,side*.61,.681,1.25,.21,.03,.77);
+  box('rear boxed frame rail',sheet,side*.47,.35,1.62,.13,.14,.53);
+  cyl('rear shock mount',steel,side*.55,.53,1.288,.018,.38);
+  const rp=[];for(let i=0;i<=60;i++){let a=i/60*5*2*Math.PI;rp.push([side*.54+.047*Math.cos(a),.28+i/60*.25,1.25+.047*Math.sin(a)]);}hose('rear coil spring',dark,rp,.008);
+  box('radiator support side gusset',sheet,side*.67,.52,-1.755,.065,.30,.12);
+  box('front bumper crash bracket',steel,side*.54,.455,-1.884,.13,.105,.13);
+  box('rear bumper crash bracket',steel,side*.53,.451,1.891,.14,.12,.13);
+ }
+ // transverse four-cylinder block, cast head, oil pan, valve cover and spark leads
+ box('cylinder block',cast,-.07,.515,-1.33,.60,.25,.34);box('cylinder head',alum,-.07,.675,-1.33,.63,.115,.39);
+ box('sump pan',rust,-.07,.365,-1.33,.48,.085,.285);box('black LADA 8V valve cover',plastic,-.07,.759,-1.33,.57,.068,.25);
+ for(let i=0;i<8;i++)box('valve cover stiffening ribs',alum,-.313+i*.069,.799,-1.33,.019,.016,.205);
+ cyl('oil filler cap',dark,.14,.807,-1.34,.029,.026);
+ for(let i=0;i<4;i++){const x=-.29+i*.15;cyl('spark plug cap',dark,x,.742,-1.176,.016,.05,Math.PI/2);hose('ignition lead '+i,dark,[[x,.752,-1.16],[x,.794,-1.102],[.32,.759,-1.05]],.008);hose('exhaust runner '+i,rust,[[x,.63,-1.50],[x,.57,-1.61],[.06,.43,-1.62]],.022);hose('inlet runner '+i,alum,[[x,.68,-1.16],[x,.75,-1.05],[x,.73,-.963]],.024);}
+ box('intake manifold runner plenum',alum,-.07,.73,-.953,.60,.078,.115);box('ignition module',plastic,.32,.733,-1.03,.095,.07,.07);
+ box('gearbox cast case',alum,.337,.49,-1.34,.28,.238,.32);
+ for(let i=0;i<5;i++)box('gearbox casting ribs',cast,.34,.622,-1.465+i*.069,.25,.017,.024);
+ cyl('alternator',alum,-.397,.544,-1.43,.066,.094,0,0,Math.PI/2);cyl('crankshaft pulley',dark,-.40,.459,-1.32,.068,.035,0,0,Math.PI/2);
+ cyl('timing belt housing',plastic,-.397,.648,-1.33,.094,.077,0,0,Math.PI/2);
+ box('battery case',plastic,-.43,.67,-.94,.253,.22,.186);box('battery top',dark,-.43,.785,-.94,.262,.025,.19);cyl('positive terminal',red,-.51,.807,-.88,.018,.026);cyl('negative terminal',steel,-.36,.807,-1.00,.018,.026);
+ hose('battery positive lead',red,[[-.51,.827,-.88],[-.57,.82,-1.03],[-.52,.61,-1.19]],.012);
+ box('air filter housing',plastic,.39,.69,-1.68,.29,.12,.225);for(let i=0;i<7;i++)box('filter molded ribs',dark,.27+i*.039,.756,-1.68,.016,.013,.21);
+ hose('ribbed intake duct',dark,[[.34,.736,-1.57],[.28,.78,-1.49],[.36,.78,-1.22],[.23,.74,-1.07]],.042);
+ box('coolant expansion tank',white,.48,.704,-.93,.19,.16,.13);cyl('coolant pressure cap',dark,.48,.803,-.93,.027,.02);
+ box('washer tank',white,-.57,.65,-1.60,.14,.17,.22);cyl('washer cap',blue,-.57,.752,-1.58,.025,.026);
+ box('brake fluid tank',white,-.34,.78,-.837,.115,.065,.068);cyl('reservoir cap',dark,-.34,.824,-.837,.025,.013);
+ // radiator fins, fan and shroud behind bumper
+ box('radiator core',dark,0,.525,-1.767,.96,.29,.06);
+ for(let i=0;i<27;i++)box('radiator vertical metal fins',alum,-.455+i*.035,.525,-1.733,.009,.28,.01);
+ for(let i=0;i<10;i++)box('radiator horizontal fins',steel,0,.396+i*.027,-1.727,.94,.006,.014);
+ geom('radiator fan ring',new T.TorusGeometry(.142,.013,8,32),plastic,0,.523,-1.68);
+ cyl('electric fan motor',dark,0,.523,-1.65,.042,.054,Math.PI/2);
+ for(let i=0;i<7;i++){const a=i*2*Math.PI/7;box('fan blade',dark,Math.sin(a)*.092,.523+Math.cos(a)*.092,-1.641,.036,.10,.013,0,0,-a);}
+ hose('upper coolant hose',dark,[[.3,.68,-1.29],[.48,.68,-1.46],[.43,.64,-1.76]],.025);
+ hose('lower coolant hose',dark,[[-.21,.43,-1.4],[-.35,.39,-1.65],[-.44,.42,-1.77]],.023);
+ hose('brake line',bronze,[[-.34,.74,-.83],[-.62,.60,-.89],[-.63,.40,-1.17]],.005);
+ box('front bumper reinforcement',steel,0,.449,-1.965,1.41,.10,.06);box('front foam absorber',dark,0,.45,-1.995,1.26,.07,.033);
+ box('rear bumper reinforcement',steel,0,.447,1.965,1.40,.105,.075);box('rear foam absorber',dark,0,.446,2.008,1.26,.068,.03);
+ box('rear lower body closing panel',sheet,0,.47,1.85,1.38,.26,.055);box('spare wheel well',sheet,0,.29,1.42,.73,.11,.73);
+ // Preserve original panels by triangle masks. Upper grille/lamps and tailgate are not the bumpers.
+ const entire=ids=>ids.flatMap(id=>list(id).map(mesh=>({mesh,remove:null})));
+ function mask(ids,predicate){let out=[];for(let id of ids)for(let mesh of list(id)){let g=mesh.geometry,p=g.attributes.position,idx=g.index,remove=[];for(let i=0;i<(idx?.count||p.count);i+=3){let x=0,y=0,z=0;for(let k=0;k<3;k++){let a=idx?idx.getX(i+k):i+k;x+=p.getX(a)/3;y+=p.getY(a)/3;z+=p.getZ(a)/3;}if(predicate(x,y,z))remove.push(i/3);}if(remove.length)out.push({mesh,remove});}return out;}
+ const sl70Parts={front:[...mask([122],(x,y,z)=>y<.56),...entire([10,39,110,111,129,131,134,136,151])],rear:[...mask([141],(x,y,z)=>y<.56),...entire([11,112])],hood:entire([5,6,7,190]),left:[...mask([197,154,198,162,167],(x,y,z)=>x<0&&z<-.735)],right:[...mask([197,154,198,162,167],(x,y,z)=>x>0&&z<-.735)],rearLeft:[...mask([197,154,198],(x,y,z)=>x<0&&z>(y>.65?1.139:.95))],rearRight:[...mask([197,154,198],(x,y,z)=>x>0&&z>(y>.65?1.139:.95)),...entire([44])],headLeft:mask([43,48,51,62,106,107,113],(x)=>x<0),headRight:mask([43,48,51,62,106,107,113],(x)=>x>0),tailLeft:mask([9,144,145,146,148,153,181],(x)=>x<0),tailRight:mask([9,144,145,146,148,153,181],(x)=>x>0)};
+ nodes.set(991,[...list(43),...list(62)]);nodes.set(992,list(144));
+ const gauges=[],instrumentMaterials=[{material:mats[15],kind:2,where:'emissive'},{material:mats[41],kind:3,where:'emissive'}];
+ if(cabinMode){const needle=list(46)[0];if(needle){let g=needle.geometry,p=g.attributes.position,idx=g.index,centers=[-.524,-.432,-.291,-.204],sets=centers.map(()=>[]);for(let i=0;i<(idx?.count||p.count);i+=3){let x=(p.getX(idx?idx.getX(i):i)+p.getX(idx?idx.getX(i+1):i+1)+p.getX(idx?idx.getX(i+2):i+2))/3,k=0;for(let l=1;l<centers.length;l++)if(Math.abs(x-centers[l])<Math.abs(x-centers[k]))k=l;sets[k].push(i);}centers.forEach((x,i)=>{if(!sets[i].length)return;const pivot=new T.Group(),c=V(x,.861,-.422),m=new T.Mesh(extract(needle,sets[i]),mats[9]);pivot.position.copy(c);m.name='Original animated needle '+i;source.add(pivot);move(m,pivot,c);gauges.push({pivot,i});});needle.visible=false;}}
+ const heads=[],tails=[];function lamp(o,rgb){const m=o.material.clone();ownedMat.add(m);m.emissive.setRGB(...rgb);o.material=m;return m;}
+ for(const o of [...list(51),...list(113)])heads.push(lamp(o,[.82,.9,1]));for(const o of [...list(9),...list(181)])tails.push(lamp(o,[1,.035,.01]));
+ const mirrors=[...list(63),...list(117),...list(119)].filter(m=>m.userData.sl2114Material===33);
+ const diagnostics={sourceNodes:j.nodes.length,sourceMeshes:j.meshes.length,sourceVertices:vertices,sourceTriangles:triangles,sourceTextures:0,textureErrors:[],fit,dimensions:{length:size.z,width:size.x,height:size.y},groundMinY:0,front:'-Z',rightHandDrive:false,actualSteering:true,liveInstrumentPanel:cabinMode,interiorStructureMeshes:internalCount,modelVariant:'supplied Lite'};
+ group.userData.dimensions=diagnostics.dimensions;group.userData.approximate=false;
+ function setRearMirrorTexture(texture){if(disposed||!cabinMode||!texture?.isTexture)return false;for(const o of mirrors){if(o.userData.slMirror){o.material.map=texture;continue;}const g=o.geometry,p=g.attributes.position,b=g.boundingBox,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=1-clamp((p.getX(i)-b.min.x)/Math.max(.001,b.max.x-b.min.x),0,1);uv[i*2+1]=clamp((p.getY(i)-b.min.y)/Math.max(.001,b.max.y-b.min.y),0,1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));const m=new T.MeshBasicMaterial({name:'JZX100 original reflective surface',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(m);o.material=m;o.userData.slMirror=true;}diagnostics.rearMirrors=mirrors.length;return true;}
+ function removeStaticWipers(){if(!cabinMode)return 0;let count=0;for(const o of list(200)){count+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;o.visible=false;o.castShadow=false;}return count;}
+ let oldT=null,spin=0;
+ function update(s={}){if(disposed)return;const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.2876)%(2*Math.PI);steering.quaternion.setFromAxisAngle(axis,clamp(num(s.angle),-9,9));for(const {hub,roll,front} of wheels){hub.rotation.y=front?-clamp(num(s.delta),-.65,.65):0;roll.rotation.x=spin;}const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm));
+ for(const {pivot,i} of gauges){const angles=[-.60*clamp(num(s.throttle),0,1),-4.58*clamp(rpm/6500,0,1),-4.58*clamp(kmh/180,0,1),-.64*clamp(num(s.fuelPct,.7),0,1)];pivot.rotation.z=angles[i];}
+ const on=s.headlights!==false&&s.lights!==false;for(const m of heads)m.emissiveIntensity=on?1.15:0;for(const m of tails)m.emissiveIntensity=(on?.52:0)+clamp(num(s.brake),0,1)*1.6;
+ Object.assign(diagnostics,{speedKph:kmh,rpm,gear:s.gear,steeringRadians:num(s.angle),spin,headlightEmissive:heads[0].emissiveIntensity,tailEmissive:tails[0].emissiveIntensity});}
+ function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();ownedGeo.clear();ownedMat.clear();}
+ update({speed:0,rpm:800,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);const ready=Promise.resolve(diagnostics);
+ return {group,source,nodes,materials:[...mats,...rimMats.values()],parts,fit,ready,diagnostics,update,setRearMirrorTexture,removeStaticWipers,dispose,instrumentMaterials,sl70Parts,wheels};
+}
+root.severVaz2114={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);

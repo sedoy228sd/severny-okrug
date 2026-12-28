@@ -56,3 +56,5 @@ User-supplied MKAD_1to1.zip (game reconstruction, 108.9 km); 33 streamed mesh se
 ### Toyota Mark II JZX100 (FIX85)
 
 - Source: `MarkII_JZX100.glb` supplied by the project owner (embedded generator: Blender 4.3.2 | Toyota Mark II JZX100 | original mesh). Adapted orientation, cockpit camera, steering and wheel pivots, materials and tuning for this game. The source does not identify a separate author or license.
+
+- ВАЗ-2114 Samara: модель из предоставленного пользователем VAZ_2114_Pack.zip (Lite); внутренние детали кузова и моторный отсек доработаны для проекта.
