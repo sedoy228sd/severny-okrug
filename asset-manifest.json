@@ -168,10 +168,10 @@
     "sha256": "e0e6ef3d15c74618f66fa3d14e15c030de0f553b97a44a2dddd4e80ca6e60687",
     "gzip": false
   },
-  "sl100Patch": {
-    "path": "./sl100Patch.gz",
-    "bytes": 2529174,
-    "sha256": "e9ef514dc444f7bd27031876d5f8e15096dca723340e3b7e456a50bac77f8ffe",
+  "sl101Patch": {
+    "path": "./sl101Patch.gz",
+    "bytes": 2530117,
+    "sha256": "ca44704878cb5d1141e6e0f2edd3eb08b78a69cfb83db9d5699eec7a8933d368",
     "gzip": true
   }
 }
