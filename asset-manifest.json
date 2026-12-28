@@ -156,12 +156,6 @@
     "sha256": "adf814d8b09e084fbeb8ff6c9123c55b9ca24e22d46ce36d983ec61ef668c731",
     "gzip": false
   },
-  "sl93Patch": {
-    "path": "./sl93Patch.gz",
-    "bytes": 2494311,
-    "sha256": "7b0cf028b4c9d1d55fb7712f42dbc0063af1d9b3ee39e46830729c0ed140f3bb",
-    "gzip": true
-  },
   "slCLS63GLB": {
     "path": "./slCLS63GLB93.gz",
     "bytes": 5216265,
@@ -173,5 +167,11 @@
     "bytes": 14789,
     "sha256": "e0e6ef3d15c74618f66fa3d14e15c030de0f553b97a44a2dddd4e80ca6e60687",
     "gzip": false
+  },
+  "sl94Patch": {
+    "path": "./sl94Patch.gz",
+    "bytes": 2501951,
+    "sha256": "c422609d21cadd9d89327edb425f1ea3c28e607a42a200fc554a9e3f9af7f61d",
+    "gzip": true
   }
 }
