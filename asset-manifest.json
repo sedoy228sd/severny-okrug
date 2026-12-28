@@ -85,10 +85,10 @@
     "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
     "gzip": false
   },
-  "sl65Patch": {
-    "path": "./sl65Patch.gz",
-    "bytes": 313433,
-    "sha256": "4783aef16b79b1b9ab82b9162f33172c3087b0db56b1819a8f261c4e0f8cdccb",
+  "sl66Patch": {
+    "path": "./sl66Patch.gz",
+    "bytes": 320067,
+    "sha256": "2eaeedc73fce7882e92ba60b14bf3a1d0a211c95f8af378c156b4005b020e176",
     "gzip": true
   },
   "slHondaGLB": {
