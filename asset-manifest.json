@@ -85,12 +85,6 @@
     "sha256": "8e669e292c4d4eaefe28d67d2c107edf482b67963a48501753520b6425a6daf9",
     "gzip": false
   },
-  "sl70Patch": {
-    "path": "./sl70Patch.gz",
-    "bytes": 421487,
-    "sha256": "bb3651a4a055d97e6021f83754f8f9cb0fe420232b7287d46a1b65d930a2626e",
-    "gzip": true
-  },
   "slHondaGLB": {
     "path": "./slHondaGLB63.gz",
     "bytes": 2825595,
@@ -131,5 +125,11 @@
     "bytes": 46950,
     "sha256": "0986d22bb1d4ee51cd2a575ae32272f08095894cb3fc8e08495ddae18b7e88ad",
     "gzip": false
+  },
+  "sl71Patch": {
+    "path": "./sl71Patch.gz",
+    "bytes": 430750,
+    "sha256": "a1e24be455baa0393ad6c41d3d028c8b28a428317d41b2f0ac76f16437d333d8",
+    "gzip": true
   }
 }
