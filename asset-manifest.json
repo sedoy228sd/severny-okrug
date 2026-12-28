@@ -204,10 +204,16 @@
     "sha256": "bf52fcbf148ed0f4cffe2eb434380c13b550d5459c1db2bad2fb100edd9561c3",
     "gzip": true
   },
-  "sl105Patch": {
-    "path": "./sl105Patch.gz",
-    "bytes": 2570908,
-    "sha256": "6d75ed0ba9f997a46717db8a4bb53a62deed779df2913f5c7fc437e4fce2a75c",
+  "sl106Voice": {
+    "path": "./sl106Voice.gz",
+    "bytes": 6096502,
+    "sha256": "48c759f516c4161add78a29a3067fc4674107d47d82d04ab62fa2965db3227f0",
+    "gzip": true
+  },
+  "sl106Patch": {
+    "path": "./sl106Patch.gz",
+    "bytes": 2614631,
+    "sha256": "f130a1730da04cb15f4ceae3a25db743c0f5c2fa44c18d035e57459dc729e67f",
     "gzip": true
   }
 }
