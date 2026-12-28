@@ -168,10 +168,22 @@
     "sha256": "e0e6ef3d15c74618f66fa3d14e15c030de0f553b97a44a2dddd4e80ca6e60687",
     "gzip": false
   },
-  "sl101Patch": {
-    "path": "./sl101Patch.gz",
-    "bytes": 2530117,
-    "sha256": "ca44704878cb5d1141e6e0f2edd3eb08b78a69cfb83db9d5699eec7a8933d368",
+  "slSkylineGLB": {
+    "path": "./slSkylineGLB102.gz",
+    "bytes": 7439336,
+    "sha256": "380bb31064f184d09914a2f18dd46cb51ae705090c8057ed49ca0f902b9e459a",
+    "gzip": true
+  },
+  "slSkylineHelper": {
+    "path": "./slSkylineHelper.bin",
+    "bytes": 16293,
+    "sha256": "6436314e6e652ea037e9af6441f1e28ffdbff0755f793ea1263753c0f203fb64",
+    "gzip": false
+  },
+  "sl102Patch": {
+    "path": "./sl102Patch.gz",
+    "bytes": 2531027,
+    "sha256": "1d0c6121cf6544ebfd9dda3a002c030b3f4eeb262face1caa9c563cd6db6d3c6",
     "gzip": true
   }
 }
