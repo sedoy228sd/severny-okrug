@@ -120,16 +120,16 @@
     "sha256": "da52e87dd653b6102481bd775429541e40677890e6530be30a55474f84e7cadd",
     "gzip": true
   },
-  "slCars70Helper": {
-    "path": "./slCars70Helper.bin",
-    "bytes": 46950,
-    "sha256": "0986d22bb1d4ee51cd2a575ae32272f08095894cb3fc8e08495ddae18b7e88ad",
-    "gzip": false
-  },
-  "sl71Patch": {
-    "path": "./sl71Patch.gz",
+  "sl72Patch": {
+    "path": "./sl72Patch.gz",
     "bytes": 430750,
-    "sha256": "a1e24be455baa0393ad6c41d3d028c8b28a428317d41b2f0ac76f16437d333d8",
+    "sha256": "441dfaab47b41700fab12926f80e9e025bfb5957cda1ab487c26325c5566f53b",
     "gzip": true
+  },
+  "slCars72Helper": {
+    "path": "./slCars72Helper.bin",
+    "bytes": 48703,
+    "sha256": "2d040bdc40276ba2d22344faae5a6f0eb6063a7dd4597523c04b2cb7ecdec1c2",
+    "gzip": false
   }
 }
