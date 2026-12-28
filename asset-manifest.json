@@ -126,16 +126,16 @@
     "sha256": "2d040bdc40276ba2d22344faae5a6f0eb6063a7dd4597523c04b2cb7ecdec1c2",
     "gzip": false
   },
-  "sl75Patch": {
-    "path": "./sl75Patch.gz",
-    "bytes": 880745,
-    "sha256": "cdd09c0ded72603db217c02f65eed7136830c9b9e16b343205fc659fbdc104bd",
-    "gzip": true
-  },
   "slCharacter75": {
     "path": "./slCharacter75.gz",
     "bytes": 867193,
     "sha256": "40452d6ebbf6a84a18aed27f0bf487c054e203d6df296ff411d3996292005d63",
+    "gzip": true
+  },
+  "sl76Patch": {
+    "path": "./sl76Patch.gz",
+    "bytes": 883814,
+    "sha256": "76a19b09d7eba3a29ec979349c177c7eece7c5f81641ddf22c27c16ab420560d",
     "gzip": true
   }
 }
