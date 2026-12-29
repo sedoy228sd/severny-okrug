@@ -264,10 +264,10 @@
     "sha256": "24a278d130caec115d4ab0bba67eb6da95dac239ddf3095c0141deb2bbca8687",
     "gzip": false
   },
-  "sl152Patch": {
-    "path": "./sl152Patch.gz",
-    "bytes": 3257446,
-    "sha256": "9ea9abc181cf879bfe40cb2d9ef6a6e2f8d4a5feccfc6516a1d3a8ca14dd0cab",
+  "sl153Patch": {
+    "path": "./sl153Patch.gz",
+    "bytes": 3283897,
+    "sha256": "bcbcf828317784040c20a538abde73ade57108586e186a4919c199908c7efea2",
     "gzip": true
   }
 }
