@@ -210,12 +210,6 @@
     "sha256": "48c759f516c4161add78a29a3067fc4674107d47d82d04ab62fa2965db3227f0",
     "gzip": true
   },
-  "sl134Patch": {
-    "path": "./sl134Patch.gz",
-    "bytes": 3145874,
-    "sha256": "af0f792e23ea7cba83074eda6a33db46447ba6a0684b96f1f07014b738840687",
-    "gzip": true
-  },
   "sl134Vinyl0": {
     "path": "./sl134Vinyl0.webp",
     "bytes": 385036,
@@ -257,5 +251,11 @@
     "bytes": 352070,
     "sha256": "ede5a9810c6ec9ca4853b7d0ce528245b24751346d176b3f05db3b4e5540828c",
     "gzip": false
+  },
+  "sl135Patch": {
+    "path": "./sl135Patch.gz",
+    "bytes": 3146316,
+    "sha256": "fc75b3d423936b6b8e8f6d2307b8ea1d3207654887888950bf4a6ea35a75b2ad",
+    "gzip": true
   }
 }
