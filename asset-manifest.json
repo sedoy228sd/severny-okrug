@@ -210,10 +210,10 @@
     "sha256": "48c759f516c4161add78a29a3067fc4674107d47d82d04ab62fa2965db3227f0",
     "gzip": true
   },
-  "sl122Patch": {
-    "path": "./sl122Patch.gz",
-    "bytes": 2724315,
-    "sha256": "a4da5c0564bdae2aaca5edcba0f0ba53f8a664a03567ef854850cf0c25622785",
+  "sl123Patch": {
+    "path": "./sl123Patch.gz",
+    "bytes": 3109604,
+    "sha256": "75611738ddc1df4a00a08e75a73c6379e8056fc2a396aa5fb2a1c3c0f81caf9c",
     "gzip": true
   }
 }
