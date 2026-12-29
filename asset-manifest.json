@@ -210,10 +210,52 @@
     "sha256": "48c759f516c4161add78a29a3067fc4674107d47d82d04ab62fa2965db3227f0",
     "gzip": true
   },
-  "sl133Patch": {
-    "path": "./sl133Patch.gz",
-    "bytes": 3122893,
-    "sha256": "137386f358c838282736965ee61128a9266ebcff66e7cca50688c05772e64906",
+  "sl134Patch": {
+    "path": "./sl134Patch.gz",
+    "bytes": 3145874,
+    "sha256": "af0f792e23ea7cba83074eda6a33db46447ba6a0684b96f1f07014b738840687",
     "gzip": true
+  },
+  "sl134Vinyl0": {
+    "path": "./sl134Vinyl0.webp",
+    "bytes": 385036,
+    "sha256": "42675a2515e8d53e8cd6f525649e5311e5096034251292450d2dd8bc5d6a73a4",
+    "gzip": false
+  },
+  "sl134Vinyl1": {
+    "path": "./sl134Vinyl1.webp",
+    "bytes": 437608,
+    "sha256": "869f3eeffef14a8759285615f2d0c213a2247b1d8c6a3cbbc9bce034efef481f",
+    "gzip": false
+  },
+  "sl134Vinyl2": {
+    "path": "./sl134Vinyl2.webp",
+    "bytes": 460094,
+    "sha256": "e7adc3ae7c81d11294816c9241a7e1e84c814418baf5cfd0b34c29c24f9a07d5",
+    "gzip": false
+  },
+  "sl134Vinyl3": {
+    "path": "./sl134Vinyl3.webp",
+    "bytes": 513122,
+    "sha256": "20de482e11b3db1eaf3d64eb57db2a7f9c27cd5659960bc21d5167dc06ede2fd",
+    "gzip": false
+  },
+  "sl134Vinyl4": {
+    "path": "./sl134Vinyl4.webp",
+    "bytes": 560914,
+    "sha256": "0569d918df7ee759bff5776dbf7d0db38f741fd4655398d713ea83e411269692",
+    "gzip": false
+  },
+  "sl134Vinyl5": {
+    "path": "./sl134Vinyl5.webp",
+    "bytes": 674130,
+    "sha256": "e7a99129551b9282b95fd3a27f1b4e9c64626f2ddb67399152b27ba869d307bb",
+    "gzip": false
+  },
+  "sl134Vinyl6": {
+    "path": "./sl134Vinyl6.webp",
+    "bytes": 352070,
+    "sha256": "ede5a9810c6ec9ca4853b7d0ce528245b24751346d176b3f05db3b4e5540828c",
+    "gzip": false
   }
 }
