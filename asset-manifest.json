@@ -252,10 +252,22 @@
     "sha256": "ede5a9810c6ec9ca4853b7d0ce528245b24751346d176b3f05db3b4e5540828c",
     "gzip": false
   },
-  "sl135Patch": {
-    "path": "./sl135Patch.gz",
-    "bytes": 3146316,
-    "sha256": "fc75b3d423936b6b8e8f6d2307b8ea1d3207654887888950bf4a6ea35a75b2ad",
+  "sl136Patch": {
+    "path": "./sl136Patch.gz",
+    "bytes": 3147106,
+    "sha256": "46e124f803096596b99707d8c31ad484701895bdde6dde3e57a94cfb01c8f460",
     "gzip": true
+  },
+  "slChaserGLB": {
+    "path": "./slChaserGLB136.gz",
+    "bytes": 6483045,
+    "sha256": "9edf9a0b6d7d015a823e6a777669c4f2050d2b0e56f783a357aa236fd7ab033e",
+    "gzip": true
+  },
+  "slChaserHelper": {
+    "path": "./slChaserHelper136.bin",
+    "bytes": 18401,
+    "sha256": "22ee026aa31c6156b20f1aad6ece26549b4ae924b7cc6f61eafafc04d88ec833",
+    "gzip": false
   }
 }
