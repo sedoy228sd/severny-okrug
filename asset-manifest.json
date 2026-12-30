@@ -342,10 +342,34 @@
     "sha256": "c8332e84f133ffd91db0c49f054c0a4e6797f116bb027447057f2f0d7ac5555c",
     "gzip": false
   },
-  "sl178Patch": {
-    "path": "./sl178Patch.gz",
-    "bytes": 3543784,
-    "sha256": "6535034e58bfb3d52cad29cf4b463090d81d56dcf48d4917165f4059e72e29eb",
+  "sl179Patch": {
+    "path": "./sl179Patch.gz",
+    "bytes": 3586257,
+    "sha256": "64a61c1a0aa9f11b8d6207342920a11930c0604c4ecc9c8ca516f9108c0b63a4",
     "gzip": true
+  },
+  "slX5GLB": {
+    "path": "./slX5GLB.gz",
+    "bytes": 11566447,
+    "sha256": "cc939fbcfd47b04f1614a2da2205d646db906ef7f441a52763701d68b403364d",
+    "gzip": true
+  },
+  "slX5Helper": {
+    "path": "./slX5Helper.bin",
+    "bytes": 15832,
+    "sha256": "e7c09b9ec86d085234a7b4ccd739f5e2e5a057a587f04d695214094b6c6634e9",
+    "gzip": false
+  },
+  "slX6GLB": {
+    "path": "./slX6GLB.gz",
+    "bytes": 9996102,
+    "sha256": "962d0c934297259a6da84b239d6730d8c5899c6279f4ac588951192ef4b53e56",
+    "gzip": true
+  },
+  "slX6Helper": {
+    "path": "./slX6Helper.bin",
+    "bytes": 15813,
+    "sha256": "9b23aa2cd1dcf8a716d051c7331162f753a2aa834685334bd0a54dbd3773152c",
+    "gzip": false
   }
 }

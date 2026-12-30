@@ -1,0 +1,84 @@
+/* BMW X5 E70 user-supplied BeamNG mod; user supplied stock conversion. */
+;(function installX5(root){
+'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+function payload(){try{return root.slX5GLB||root.parent?.slX5GLB||''}catch{return root.slX5GLB||''}}
+function decodeGLB(value){
+ const s=value||payload();if(!s)throw Error('Missing X5 model');
+ let raw;if(typeof s==='string'){if(typeof Uint8Array.fromBase64==='function')raw=Uint8Array.fromBase64(s);else{const decoded=atob(s);raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i)}}else raw=s instanceof Uint8Array?s:new Uint8Array(s);
+ const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+ if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid supplied X5 GLB');
+ let j=null,bin=null;for(let i=12;i+8<=raw.length;){const l=dv.getUint32(i,true),t=dv.getUint32(i+4,true);if(i+8+l>raw.length)throw Error('Truncated X5 GLB');const chunk=raw.subarray(i+8,i+8+l);if(t===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(chunk));else if(t===0x004e4942)bin=chunk;i+=8+l;}
+ if(!j||!bin)throw Error('X5 GLB lacks mesh data');return {j,bin};
+}
+function create(T,options={}){
+ const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabinMode=options.cabin!==false,group=new T.Group(),source=new T.Group();
+ group.name='BMW X5 E70 stock 35i Facelift conversion';source.name='X5 source, front -Z';group.add(source);
+ const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',COLOR_0:'color',TANGENT:'tangent'};
+ function acc(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Unexpected X5 accessor');
+ let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len),get={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[get](q*stride+k*A.BYTES_PER_ELEMENT,true);}return new T.BufferAttribute(data,n,!!a.normalized);}
+ let disposed=false,triangles=0,vertices=0;
+ const ownedGeo=new Set(),ownedMat=new Set(),ownedTex=new Set(),nodes=new Map(),parts={},wheels=[],textureErrors=[],promises=[];
+ const tex=(j.textures||[]).map((entry,i)=>{const desc=j.images[entry.source],bv=j.bufferViews[desc.bufferView],start=bv.byteOffset??0,t=new T.Texture();ownedTex.add(t);t.name='X5 supplied image '+i;t.flipY=false;t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;
+ if(typeof Image!=='undefined'&&typeof URL!=='undefined'&&URL.createObjectURL)promises.push(new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(new Blob([bin.subarray(start,start+bv.byteLength)],{type:desc.mimeType||'image/png'}));img.onload=()=>{if(!disposed){t.image=img;t.needsUpdate=true;}URL.revokeObjectURL(url);resolve(true)};img.onerror=()=>{textureErrors.push(i);URL.revokeObjectURL(url);resolve(false)};img.src=url}));return t;});
+ const mapOf=info=>info?tex[info.index]:null;
+ const mats=j.materials.map((m,i)=>{
+  const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],paint=m.name==='x5_body',glass=m.name==='x5_window',alpha=m.alphaMode==='BLEND'||/bmw_x52_gu_(nadpisi|logo|wheellogo)/.test(m.name),tyre=m.name==='x5_tyre';
+  const params={name:paint?'x5_body':m.name,color:new T.Color(...b.slice(0,3)),map:mapOf(p.baseColorTexture),metalness:p.metallicFactor??0,roughness:Math.max(.055,p.roughnessFactor??.65),side:alpha||glass||m.doubleSided?T.DoubleSide:T.FrontSide,opacity:b[3],transparent:alpha,depthWrite:!alpha};
+  if(glass){params.map=null;params.opacity=cabinMode?.055:.16;params.depthWrite=false;params.transparent=true;}
+  if(tyre)params.roughness=.87; if(m.name==='beam_etk800_interior'){params.color.setRGB(.055,.058,.061);params.metalness=0;params.roughness=.86;} if(m.name==='beam_caca'){params.metalness=0;params.roughness=.88;} if(m.name==='beam_etk800'){params.metalness=.45;params.roughness=.51;}
+  if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveMap=mapOf(m.emissiveTexture);params.emissiveIntensity=m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1;}
+  const M=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;if(M===T.MeshPhysicalMaterial)Object.assign(params,{clearcoat:.65,clearcoatRoughness:.14});const material=new M(params);if(alpha)material.forceSinglePass=true;ownedMat.add(material);return material;
+ });
+ const names=new Map(),origins=new Map(),axisOf=new Map();
+ function visit(i,parent){const n=j.nodes[i],l=new T.Matrix4();if(n.matrix)l.fromArray(n.matrix);else l.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));const world=new T.Matrix4().multiplyMatrices(parent,l);
+  if(n.mesh!==undefined){const list=[];for(const p of j.meshes[n.mesh].primitives){const g=new T.BufferGeometry();ownedGeo.add(g);for(const [name,id] of Object.entries(p.attributes))if(attrs[name])g.setAttribute(attrs[name],acc(id));if(p.indices!==undefined)g.setIndex(acc(p.indices));g.applyMatrix4(world);g.computeBoundingBox();g.computeBoundingSphere();const material=mats[p.material];const m=new T.Mesh(g,material);m.name='X5 '+n.name;m.userData.slJZXMaterial=p.material;m.castShadow=!material.transparent;m.receiveShadow=true;const c=g.attributes.position.count;vertices+=c;triangles+=(g.index?.count||c)/3;
+  if(cabinMode&&n.name==='x52_gu_windshield'&&material.name==='x5_window'){m.visible=false;m.castShadow=false;}
+  source.add(m);list.push(m);}nodes.set(i,list);names.set(n.name,list);origins.set(n.name,V().setFromMatrixPosition(world));axisOf.set(n.name,V(0,0,1).transformDirection(world));}
+  for(const c of n.children||[])visit(c,world);
+ }
+ for(const i of j.scenes[j.scene??0].nodes)visit(i,new T.Matrix4());
+ const list=n=>names.get(n)||[],of=(n,filter)=>list(n).filter(o=>filter.includes(o.material.name)),move=(o,p,c)=>{o.geometry.translate(-c.x,-c.y,-c.z);o.geometry.computeBoundingBox();o.geometry.computeBoundingSphere();p.add(o);};
+ // The source wheel rotates around its tilted factory steering axle.
+ const steerCenter=origins.get('x52_gu_steer_2').clone(),axis=axisOf.get('x52_gu_steer_2').clone().normalize(),grip=axis.clone().multiplyScalar(-.042).add(steerCenter);
+ const fit={eye:{x:-.371,y:1.425,z:.18,pitch:-.116},wheel:{x:grip.x,y:grip.y,z:grip.z,rx:-Math.atan2(axis.y,axis.z),radius:.192},glass:{center:[0,1.35,-.65],normal:[0,.84,-.54],width:1.48,height:.79,sideHalfWidth:.82},sideGlass:{left:{center:[-.77,1.33,-.05],normal:[-.94,.34,0]},right:{center:[.77,1.33,-.05],normal:[.94,.34,0]}},halfW:.965,halfL:2.43};
+ const windowNames=['x52_gu_windshield','x52_gu_tailgateglass','x52_gu_doorglass_FL','x52_gu_doorglass_FR','x52_gu_doorglass_RL','x52_gu_doorglass_RR','x52_gu_sideglass_L','x52_gu_sideglass_R','x52_gu_doorglass_RL_side','x52_gu_doorglass_RR_side'];nodes.set(990,windowNames.flatMap(n=>of(n,['x5_window'])));
+ const steering=new T.Group();steering.name='X5 source steering wheel';steering.position.copy(steerCenter);source.add(steering);for(const n of ['x52_gu_steer_2','x52_gu_steer_2v','x52_gu_steer_logo_bmw'])for(const o of list(n))move(o,steering,steerCenter);parts.steer=steering;
+ // Lightweight stock-sized brake discs/hats and calipers cover the original inner chassis.
+ const well=new T.MeshStandardMaterial({name:'x5_inner_wheelwell',color:0x171b1e,roughness:.91,metalness:.04});ownedMat.add(well);
+ for(const o of of('x52_gu_body',['x5_body'])){
+  const g=o.geometry,idx=g.index,p=g.attributes.position,keep=[],inside=[];
+  if(!idx)continue;
+  for(let i=0;i<idx.count;i+=3){let x=0,y=0,z=0;for(let k=0;k<3;k++){const a=idx.getX(i+k);x+=p.getX(a)/3;y+=p.getY(a)/3;z+=p.getZ(a)/3;}
+   const q=(Math.abs(x)<.66&&y<.85&&(Math.abs(z+1.454)<.57||Math.abs(z-1.451)<.57))?inside:keep;
+   q.push(idx.getX(i),idx.getX(i+1),idx.getX(i+2));}
+  if(inside.length){const h=g.clone();ownedGeo.add(h);h.setIndex(inside);g.setIndex(keep);const liner=new T.Mesh(h,well);liner.name='X5 protected inner chassis';liner.castShadow=true;liner.receiveShadow=true;source.add(liner);}
+ }
+ const brakeRotor=new T.MeshStandardMaterial({name:'x5_brake_rotor',color:0x5c6267,metalness:.76,roughness:.48}),brakeHat=new T.MeshStandardMaterial({name:'x5_brake_hat',color:0x32383d,metalness:.55,roughness:.60}),caliperMat=new T.MeshStandardMaterial({name:'x5_brake_caliper',color:0x44484c,metalness:.40,roughness:.56});for(const m of [brakeRotor,brakeHat,caliperMat])ownedMat.add(m);
+ function brakePart(g,m,group,position){ownedGeo.add(g);let mesh=new T.Mesh(g,m);mesh.position.set(...position);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;}
+ for(const suffix of ['FL','FR','RL','RR']){const c=origins.get('beam_rim_'+suffix),hub=new T.Group(),roll=new T.Group(),front=suffix[0]==='F';hub.name='wheel hub '+suffix;roll.name='rotating wheel '+suffix;hub.position.copy(c);source.add(hub);hub.add(roll);for(const o of [...list('beam_rim_'+suffix),...list('beam_tire_'+suffix)])move(o,roll,c);const side=Math.sign(c.x),r=front?.218:.202;
+  let disc=brakePart(new T.CylinderGeometry(r,r,.027,48),brakeRotor,roll,[-side*.075,0,0]);disc.rotation.z=Math.PI/2;
+  let hat=brakePart(new T.CylinderGeometry(.094,.094,.035,32),brakeHat,roll,[-side*.052,0,0]);hat.rotation.z=Math.PI/2;
+  let caliper=brakePart(new T.BoxGeometry(.074,.10,.138),caliperMat,hub,[-side*.045,.067,front?r-.02:-r+.02]);caliper.rotation.x=front?-.32:.32;
+  wheels.push({hub,roll,front});}
+ const gauges=[],instrumentMaterials=[];const panel=mats.find(m=>m.name==='bmw_x52_gu_priborka_b'),needle=mats.find(m=>m.name==='x5_needle');if(panel){panel.emissive.setRGB(.62,.67,.67);panel.emissiveMap=panel.map;panel.emissiveIntensity=.9;instrumentMaterials.push({material:panel,kind:2,where:'emissive'});}if(needle){needle.emissive.setRGB(.8,.12,.02);needle.emissiveIntensity=.25;instrumentMaterials.push({material:needle,kind:3,where:'emissive'});}
+ if(cabinMode){for(const kind of ['speedo','tacho']){const n='x52_gu_needle_'+kind+'_b',c=origins.get(n);if(!c)continue;const a=axisOf.get(n).clone().normalize(),pivot=new T.Group();pivot.position.copy(c);source.add(pivot);for(const o of list(n))move(o,pivot,c);gauges.push({pivot,kind,axis:a});}parts.gauges=list('x52_gu_dash')[0];}
+ const heads=[],tails=[];function lamp(o,rgb){const m=o.material.clone();ownedMat.add(m);m.emissive.setRGB(...rgb);o.material=m;return m;}
+ for(const n of ['x52_gu_headlight_L_b','x52_gu_headlight_R_b'])for(const o of of(n,['bmw_x52_gu_lowbeam_dorest','bmw_x52_gu_highbeam_dorest','bmw_x52_gu_dho_white_b']))heads.push(lamp(o,[.82,.9,1]));
+ for(const n of ['x52_gu_taillight_L','x52_gu_taillight_R','x52_gu_tailgatelights'])for(const o of of(n,['bmw_x52_gu_zad_fonar_full','bmw_x52_zad_dho','bmw_x52_zad_stops']))tails.push(lamp(o,[1,.035,.01]));
+ const entire=ns=>ns.flatMap(n=>list(n).map(mesh=>({mesh,remove:null})));
+ const sl70Parts={front:entire(['x52_gu_bumper_F_rest','x52_gu_bumper_F_rest_fog_L','x52_gu_bumper_F_rest_fog_R','x52_gu_bumper_F_rest_forlight_L','x52_gu_bumper_F_rest_forlight_R']),rear:entire(['x52_gu_bumper_R_rest']),hood:entire(['x52_gu_hood','x52_gu_hood2','x52_gu_logo_hood','x52_gu_grille']),left:entire(['x52_gu_fender_L_rest','x52_gu_fenderflare_FL_br','x51_gu_fendersignal_L']),right:entire(['x52_gu_fender_R_rest','x52_gu_fenderflare_FR_br','x51_gu_fendersignal_R']),headLeft:entire(['x52_gu_headlight_L_b','x52_gu_headlightglass_L_b','x52_gu_headlight_frame_Lb','x52_gu_headlight_L_kaki']),headRight:entire(['x52_gu_headlight_R_b','x52_gu_headlightglass_R_b','x52_gu_headlight_frame_Rb','x52_gu_headlight_R_kaki']),tailLeft:entire(['x52_gu_taillight_L','x52_gu_taillightglass_L','x52_gu_taillightframe_L']),tailRight:entire(['x52_gu_taillight_R','x52_gu_taillightglass_R','x52_gu_taillightframe_R']),rearLeft:entire(['x52_gu_fenderflare_RL_b']),rearRight:entire(['x52_gu_fenderflare_RR_b'])};
+ nodes.set(991,['x52_gu_headlight_L_b','x52_gu_headlight_R_b','x51_gu_fendersignal_L','x51_gu_fendersignal_R'].flatMap(n=>list(n).filter(o=>/signal_/.test(o.material.name))));
+ nodes.set(992,['x52_gu_taillight_L','x52_gu_taillight_R'].flatMap(n=>list(n).filter(o=>/signal_|povorotnek/.test(o.material.name))));
+ const mirrors=['x52_gu_intmirror','x52_gu_mirror_L_b','x52_gu_mirror_R_b'].flatMap(n=>of(n,['x5_mirror']));
+ const diagnostics={sourceNodes:j.nodes.length,sourceMeshes:j.meshes.length,sourceVertices:vertices,sourceTriangles:triangles,sourceTextures:tex.length,textureErrors,fit,dimensions:{length:4.857,width:1.933,height:1.776},groundMinY:0,front:'-Z',rightHandDrive:false,actualSteering:true,liveInstrumentPanel:cabinMode,sourceCredit:'User-supplied BMW X5-X6 v2.1, 35i facelift.pc',modelVariant:'stock BeamNG'};group.userData.dimensions=diagnostics.dimensions;group.userData.approximate=false;
+ function setRearMirrorTexture(texture){if(disposed||!cabinMode||!texture?.isTexture)return false;for(const o of mirrors){if(o.userData.slMirror){o.material.map=texture;continue;}const g=o.geometry,p=g.attributes.position,b=g.boundingBox,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=1-clamp((p.getX(i)-b.min.x)/Math.max(.001,b.max.x-b.min.x),0,1);uv[i*2+1]=clamp((p.getY(i)-b.min.y)/Math.max(.001,b.max.y-b.min.y),0,1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));const m=new T.MeshBasicMaterial({name:'X5 source reflective surface',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(m);o.material=m;o.userData.slMirror=true;}diagnostics.rearMirrors=mirrors.length;return true;}
+ function removeStaticWipers(){const w=list("x52_gu_wipers");for(const m of w){m.visible=false;m.castShadow=false;}return w.length;}
+ let oldT=null,spin=0;
+ function update(s={}){if(disposed)return;const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.365)%(2*Math.PI);steering.quaternion.setFromAxisAngle(axis,clamp(num(s.angle),-9,9));for(const {hub,roll,front} of wheels){hub.rotation.y=front?-clamp(num(s.delta),-.65,.65):0;roll.rotation.x=spin;}
+ const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm));for(const {pivot,kind,axis} of gauges){const v=kind==='speedo'?clamp(kmh/260,0,1):clamp(rpm/7000,0,1);pivot.quaternion.setFromAxisAngle(axis,2.16-4.40*v);}const on=s.headlights!==false&&s.lights!==false;for(const m of heads)m.emissiveIntensity=on?1.15:0;for(const m of tails)m.emissiveIntensity=(on?.52:0)+clamp(num(s.brake),0,1)*1.6;Object.assign(diagnostics,{speedKph:kmh,rpm,gear:s.gear,steeringRadians:num(s.angle),spin,headlightEmissive:heads[0]?.emissiveIntensity??0,tailEmissive:tails[0]?.emissiveIntensity??0});}
+ function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();for(const t of ownedTex)t.dispose();ownedGeo.clear();ownedMat.clear();ownedTex.clear();}
+ update({speed:0,rpm:850,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);const ready=Promise.all(promises).then(()=>diagnostics);return {group,source,nodes,materials:mats,parts,fit,ready,diagnostics,update,setRearMirrorTexture,removeStaticWipers,dispose,instrumentMaterials,sl70Parts,wheels};
+}
+root.severX5={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);
