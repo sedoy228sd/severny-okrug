@@ -282,12 +282,6 @@
     "sha256": "984710723cf112eb724ed8e4192bb7569bf4540c86a58d0bbb77b3db2559732c",
     "gzip": false
   },
-  "sl169Patch": {
-    "path": "./sl169Patch.gz",
-    "bytes": 3432560,
-    "sha256": "57e37d0936adb25ed4a908e4f775875ed2a16fd2d6c3afd901ce3c56f3c6200a",
-    "gzip": true
-  },
   "sl169Asphalt": {
     "path": "./sl169Asphalt.jpg",
     "bytes": 266614,
@@ -305,5 +299,17 @@
     "bytes": 32249,
     "sha256": "c655f76614ea6945db57b955f464bd41c60ca1542118bdc0ad064fabdd868997",
     "gzip": false
+  },
+  "sl170Rock": {
+    "path": "./sl170Rock.jpg",
+    "bytes": 913680,
+    "sha256": "0f9f0fc0438f99cdd9e33cfadc9ba01c527f74c1085fdac425e06e6a808a7736",
+    "gzip": false
+  },
+  "sl171Patch": {
+    "path": "./sl171Patch.gz",
+    "bytes": 3455470,
+    "sha256": "831c4c63a33435842c361b6a1abdaa07552eeda43f802a81e5029b2250929fa8",
+    "gzip": true
   }
 }
