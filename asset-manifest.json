@@ -270,10 +270,10 @@
     "sha256": "eb9b855dd79691496c1aef2ec9bb198708bdf470f41d654bf596534418be9a14",
     "gzip": true
   },
-  "sl164Patch": {
-    "path": "./sl164Patch.gz",
-    "bytes": 3386275,
-    "sha256": "af2b5c9e415efc5579a5e4bc74898ae79e05f233aeacdb152764d8583ccd2a43",
+  "sl166Patch": {
+    "path": "./sl166Patch.gz",
+    "bytes": 3401673,
+    "sha256": "13fa9c5bae5296634ed14963c2463eb39dc42ee598d27dc357f22209598d02a1",
     "gzip": true
   }
 }
