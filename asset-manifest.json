@@ -306,10 +306,22 @@
     "sha256": "0f9f0fc0438f99cdd9e33cfadc9ba01c527f74c1085fdac425e06e6a808a7736",
     "gzip": false
   },
-  "sl173Patch": {
-    "path": "./sl171Patch.gz",
-    "bytes": 3455470,
-    "sha256": "831c4c63a33435842c361b6a1abdaa07552eeda43f802a81e5029b2250929fa8",
+  "sl174Patch": {
+    "path": "./sl174Patch.gz",
+    "bytes": 3456028,
+    "sha256": "fc503d06218fe65e061d5385622fb657dc802e35e8c7b9290279e34568dc26dd",
     "gzip": true
+  },
+  "slPrioraGLB": {
+    "path": "./slPrioraGLB.gz",
+    "bytes": 10700580,
+    "sha256": "745fad698a74b0ef388ad239bbaf9ecabebefc23d60176770feb6311fadb11b6",
+    "gzip": true
+  },
+  "slPrioraHelper": {
+    "path": "./slPrioraHelper.bin",
+    "bytes": 14105,
+    "sha256": "02b06a968b15e371b9aec0d2e55ca35151045ea40923a70557833f6f07ae63a4",
+    "gzip": false
   }
 }
