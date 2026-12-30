@@ -270,12 +270,6 @@
     "sha256": "eb9b855dd79691496c1aef2ec9bb198708bdf470f41d654bf596534418be9a14",
     "gzip": true
   },
-  "sl168Patch": {
-    "path": "./sl168Patch.gz",
-    "bytes": 3405171,
-    "sha256": "0a7395d08e5d7db50f9b09540910b1887bd5929175256b8be096d95c39c3fa6e",
-    "gzip": true
-  },
   "slOctaviaGLB": {
     "path": "./slOctaviaGLB.gz",
     "bytes": 7675934,
@@ -286,6 +280,30 @@
     "path": "./slOctaviaHelper.bin",
     "bytes": 14565,
     "sha256": "984710723cf112eb724ed8e4192bb7569bf4540c86a58d0bbb77b3db2559732c",
+    "gzip": false
+  },
+  "sl169Patch": {
+    "path": "./sl169Patch.gz",
+    "bytes": 3432560,
+    "sha256": "57e37d0936adb25ed4a908e4f775875ed2a16fd2d6c3afd901ce3c56f3c6200a",
+    "gzip": true
+  },
+  "sl169Asphalt": {
+    "path": "./sl169Asphalt.jpg",
+    "bytes": 266614,
+    "sha256": "ddaacc408f3af9a1c1369c953827bc1502cc03c1e25ca36fc9bd20db26e773f2",
+    "gzip": false
+  },
+  "sl169Concrete": {
+    "path": "./sl169Concrete.jpg",
+    "bytes": 478030,
+    "sha256": "5b375120efc64df3794a003aab2ad7d79fd94914218102a8cb3776fca616d277",
+    "gzip": false
+  },
+  "sl169Steel": {
+    "path": "./sl169Steel.jpg",
+    "bytes": 32249,
+    "sha256": "c655f76614ea6945db57b955f464bd41c60ca1542118bdc0ad064fabdd868997",
     "gzip": false
   }
 }
