@@ -1,0 +1,107 @@
+/* Toyota Mark II JZX100 | original BeamNG vehicle mod BobrEx, user-provided, stock LX_M conversion. Redistribution rights not verified. */
+;(function installJZX100(root){
+'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d=0)=>Number.isFinite(+v)?+v:d;
+function payload(){try{return root.slJZX100GLB||root.parent?.slJZX100GLB||''}catch{return root.slJZX100GLB||''}}
+function decodeGLB(value){
+ const s=value||payload();if(!s)throw Error('Missing JZX100 model');
+ let raw;if(typeof s==='string'){if(typeof Uint8Array.fromBase64==='function')raw=Uint8Array.fromBase64(s);else{const decoded=atob(s);raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i)}}else raw=s instanceof Uint8Array?s:new Uint8Array(s);
+ const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+ if(dv.getUint32(0,true)!==0x46546c67||dv.getUint32(4,true)!==2||dv.getUint32(8,true)!==raw.length)throw Error('Invalid supplied JZX100 GLB');
+ let j=null,bin=null;for(let i=12;i+8<=raw.length;){const l=dv.getUint32(i,true),t=dv.getUint32(i+4,true);if(i+8+l>raw.length)throw Error('Truncated JZX100 GLB');const chunk=raw.subarray(i+8,i+8+l);if(t===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(chunk));else if(t===0x004e4942)bin=chunk;i+=8+l;}
+ if(!j||!bin)throw Error('JZX100 GLB lacks mesh data');return {j,bin};
+}
+function create(T,options={}){
+ const {j,bin}=decodeGLB(options.glb),V=(...v)=>new T.Vector3(...v),cabinMode=options.cabin!==false,group=new T.Group(),source=new T.Group();
+ group.name='Toyota Mark II JZX100 — BobrEx stock conversion';source.name='JZX100 source, front -Z';group.add(source);
+ const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',COLOR_0:'color',TANGENT:'tangent'};
+ function acc(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Unexpected JZX100 accessor');
+ let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len),get={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[get](q*stride+k*A.BYTES_PER_ELEMENT,true);}return new T.BufferAttribute(data,n,!!a.normalized);}
+ let disposed=false,triangles=0,vertices=0;
+ const ownedGeo=new Set(),ownedMat=new Set(),ownedTex=new Set(),nodes=new Map(),parts={},wheels=[],textureErrors=[],promises=[];
+ const tex=(j.textures||[]).map((entry,i)=>{const desc=j.images[entry.source],bv=j.bufferViews[desc.bufferView],start=bv.byteOffset??0,t=new T.Texture();ownedTex.add(t);t.name='JZX100 supplied image '+i;t.flipY=false;t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;
+ if(typeof Image!=='undefined'&&typeof URL!=='undefined'&&URL.createObjectURL)promises.push(new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(new Blob([bin.subarray(start,start+bv.byteLength)],{type:desc.mimeType||'image/png'}));img.onload=()=>{if(!disposed){t.image=img;t.needsUpdate=true;}URL.revokeObjectURL(url);resolve(true)};img.onerror=()=>{textureErrors.push(i);URL.revokeObjectURL(url);resolve(false)};img.src=url}));return t;});
+ const mapOf=info=>info?tex[info.index]:null;
+ const mats=j.materials.map((m,i)=>{
+  const p=m.pbrMetallicRoughness||{},b=p.baseColorFactor||[1,1,1,1],paint=m.name==='jzx100_body',glass=m.name==='jzx100_window',alpha=m.alphaMode==='BLEND',tyre=m.name==='jzx100_tyre';
+  const params={name:m.name,color:new T.Color(...b.slice(0,3)),map:mapOf(p.baseColorTexture),metalness:p.metallicFactor??0,roughness:Math.max(.055,p.roughnessFactor??.65),side:alpha||glass||m.doubleSided?T.DoubleSide:T.FrontSide,opacity:b[3],transparent:alpha,depthWrite:!alpha};
+  if(glass){params.map=null;params.opacity=cabinMode?.055:.16;params.depthWrite=false;params.transparent=true;}
+  if(tyre)params.roughness=.87;
+  if(m.emissiveFactor){params.emissive=new T.Color(...m.emissiveFactor);params.emissiveMap=mapOf(m.emissiveTexture);params.emissiveIntensity=m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1;}
+  const M=paint&&T.MeshPhysicalMaterial?T.MeshPhysicalMaterial:T.MeshStandardMaterial;if(M===T.MeshPhysicalMaterial)Object.assign(params,{clearcoat:.65,clearcoatRoughness:.14});const material=new M(params);if(alpha)material.forceSinglePass=true;ownedMat.add(material);return material;
+ });
+ const names=new Map(),origins=new Map(),axisOf=new Map();
+ function visit(i,parent){const n=j.nodes[i],l=new T.Matrix4();if(n.matrix)l.fromArray(n.matrix);else l.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));const world=new T.Matrix4().multiplyMatrices(parent,l);
+  if(n.mesh!==undefined){const list=[];for(const p of j.meshes[n.mesh].primitives){const g=new T.BufferGeometry();ownedGeo.add(g);for(const [name,id] of Object.entries(p.attributes))if(attrs[name])g.setAttribute(attrs[name],acc(id));if(p.indices!==undefined)g.setIndex(acc(p.indices));g.applyMatrix4(world);g.computeBoundingBox();g.computeBoundingSphere();const material=mats[p.material];const m=new T.Mesh(g,material);m.name='JZX100 '+n.name;m.userData.slJZXMaterial=p.material;m.castShadow=!material.transparent;m.receiveShadow=true;const c=g.attributes.position.count;vertices+=c;triangles+=(g.index?.count||c)/3;
+  if(cabinMode&&n.name==='pessima_windshield_stock'&&material.name==='jzx100_window'){m.visible=false;m.castShadow=false;}
+  source.add(m);list.push(m);}nodes.set(i,list);names.set(n.name,list);origins.set(n.name,V().setFromMatrixPosition(world));axisOf.set(n.name,V(0,0,1).transformDirection(world));}
+  for(const c of n.children||[])visit(c,world);
+ }
+ for(const i of j.scenes[j.scene??0].nodes)visit(i,new T.Matrix4());
+ const list=n=>names.get(n)||[],of=(n,filter)=>list(n).filter(o=>filter.includes(o.material.name)),move=(o,p,c)=>{o.geometry.translate(-c.x,-c.y,-c.z);o.geometry.computeBoundingBox();o.geometry.computeBoundingSphere();p.add(o);};
+ const size=new T.Box3().setFromObject(source,true).getSize(V()),fit={eye:{x:.371,y:1.145,z:-.16,pitch:-.116},wheel:{x:.371,y:.910,z:-.529,rx:-.360,radius:.186},glass:{center:[0,1.139,-.709],normal:[0,.88245,-.47040],width:1.395,height:.748,sideHalfWidth:.72},sideGlass:{left:{center:[-.649,1.145,-.285],normal:[-.894,.447,0]},right:{center:[.651,1.145,-.285],normal:[.894,.447,0]}},halfW:size.x/2,halfL:size.z/2};
+ const windowNames=['pessima_windshield_stock','pessima_backlight','pessima_doorglass_FL','pessima_doorglass_FR','pessima_doorglass_RL','pessima_doorglass_RR'];nodes.set(990,windowNames.flatMap(n=>of(n,['jzx100_window'])));
+ const steering=new T.Group(),steerCenter=origins.get('pessima_steer_airbag'),axis=axisOf.get('pessima_steer_airbag');steering.name='JZX100 source steering wheel';steering.position.copy(steerCenter);source.add(steering);for(const o of list('pessima_steer_airbag'))move(o,steering,steerCenter);parts.steer=steering;
+ for(const suffix of ['FL','FR','RL','RR']){const c=origins.get('beam_rim_'+suffix),hub=new T.Group(),roll=new T.Group(),front=suffix[0]==='F';hub.name='wheel hub '+suffix;roll.name='rotating wheel '+suffix;hub.position.copy(c);source.add(hub);hub.add(roll);for(const o of [...list('beam_rim_'+suffix),...list('beam_tire_'+suffix)])move(o,roll,c);for(const o of list('pessima_brakedisc_5l_'+suffix))move(o,hub,c);wheels.push({hub,roll,front});}
+ const gauges=[],instrumentMaterials=[];
+ const needleMat=mats.find(m=>m.name==='jzx100_gauge_needle'),panelMat=mats.find(m=>m.name==='jzx100_gauge_labels');if(needleMat)instrumentMaterials.push({material:needleMat,kind:3,where:'emissive'});if(panelMat){panelMat.emissive.setRGB(.62,.67,.67);panelMat.emissiveMap=panelMat.map;panelMat.emissiveIntensity=.20;instrumentMaterials.push({material:panelMat,kind:2,where:'emissive'});}
+ // Preserve actual source needle meshes and axes. The source stock dial faces have no legible numerals; print understated gauges in the same places.
+ function dialTexture(kind){
+  if(typeof document==='undefined')return null;const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d');if(!ctx)return null;
+  const cx=256,cy=256,large=kind==='speedo'||kind==='tacho',lim=kind==='speedo'?180:kind==='tacho'?8:4,steps=large?(kind==='speedo'?18:16):8;
+  ctx.clearRect(0,0,512,512);ctx.beginPath();ctx.arc(cx,cy,249,0,Math.PI*2);ctx.fillStyle='#111518';ctx.fill();ctx.strokeStyle='#53595a';ctx.lineWidth=5;ctx.stroke();
+  ctx.lineCap='round';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=large?'bold 49px Arial, sans-serif':'bold 54px Arial, sans-serif';
+  for(let i=0;i<=steps;i++){const a=2.35-4.7*i/steps,major=large?i%2===0:i%4===0;const r=major?187:214,red=kind==='tacho'&&i>=14;ctx.strokeStyle=red?'#f84d37':'#f5f2e7';ctx.fillStyle=red?'#f84d37':'#f5f2e7';ctx.lineWidth=major?8:4;ctx.beginPath();ctx.moveTo(cx+Math.sin(-a)*r,cy-Math.cos(a)*r);ctx.lineTo(cx+Math.sin(-a)*235,cy-Math.cos(a)*235);ctx.stroke();
+   if(major){const n=large?(kind==='speedo'?Math.round(lim*i/steps):Math.round(lim*i/steps)):i===0?(kind==='fuel'?'E':'C'):i===steps?(kind==='fuel'?'F':'H'):'';if(n!=='')ctx.fillText(String(n),cx+Math.sin(-a)*146,cy-Math.cos(a)*146);}}
+  ctx.fillStyle='#c9d0cc';ctx.font=large?'bold 31px Arial, sans-serif':'bold 34px Arial, sans-serif';ctx.fillText(kind==='speedo'?'km/h':kind==='tacho'?'×1000 rpm':kind==='fuel'?'FUEL':'TEMP',cx,large?365:370);
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=4;t.needsUpdate=true;ownedTex.add(t);return t;
+ }
+ if(cabinMode){for(const kind of ['fuel','speedo','tacho','temp']){
+  const n='pessima_needle_'+kind,c=origins.get(n),v=axisOf.get(n),pivot=new T.Group();pivot.position.copy(c);source.add(pivot);
+  // The actual source dial faces are recessed under an opaque stock dashboard cover. Mount the scale immediately above the original cover and lift only the original needle along its own axle.
+  for(const o of list(n)){move(o,pivot,c);o.geometry.translate(v.x*.020,v.y*.020,v.z*.020);o.geometry.computeBoundingBox();o.geometry.computeBoundingSphere();o.renderOrder=10;}
+  gauges.push({pivot,kind,axis:v});const t=dialTexture(kind);
+  if(t){const r=kind==='speedo'||kind==='tacho'?.052:.026,g=new T.PlaneGeometry(2*r,2*r),material=new T.MeshBasicMaterial({name:'JZX100 instrument scale '+kind,map:t,transparent:true,depthWrite:false,alphaTest:.02,color:0xffffff,side:T.DoubleSide,toneMapped:false});ownedGeo.add(g);ownedMat.add(material);const o=new T.Mesh(g,material);o.name='JZX100 readable '+kind+' dial';o.position.copy(c).addScaledVector(v,.013);o.quaternion.setFromUnitVectors(V(0,0,1),v);o.renderOrder=9;source.add(o);instrumentMaterials.push({material,kind:2,where:'basic'});}
+ }parts.gauges=list('pessima_dash')[0];}
+ const heads=[],tails=[];function lamp(o,rgb){const m=o.material.clone();ownedMat.add(m);m.emissive.setRGB(...rgb);o.material=m;return m;}
+ for(const n of ['pessima_headlight_L','pessima_headlight_R'])for(const o of of(n,['beam_light','beam_fog']))heads.push(lamp(o,[.82,.9,1]));
+ for(const n of ['pessima_taillight_L','pessima_taillight_R','pessima_trunk'])for(const o of of(n,['beam_redglass','beam_red','beam_lightzad']))tails.push(lamp(o,[1,.035,.01]));
+ const entire=(ns)=>ns.flatMap(n=>list(n).map(mesh=>({mesh,remove:null})));
+ const sl70Parts={front:entire(['pessima_bumper_F']),rear:entire(['pessima_bumper_R']),hood:entire(['pessima_hood']),left:entire(['pessima_fender_L']),right:entire(['pessima_fender_R']),headLeft:entire(['pessima_headlight_L','pessima_headlightglass_L']),headRight:entire(['pessima_headlight_R','pessima_headlightglass_R']),tailLeft:entire(['pessima_taillight_L']),tailRight:entire(['pessima_taillight_R'])};
+ nodes.set(991,['pessima_headlight_L','pessima_headlight_R','pessima_bumper_F'].flatMap(n=>of(n,['beam_pov_l','beam_pov_r'])));nodes.set(992,['pessima_taillight_L','pessima_taillight_R'].flatMap(n=>of(n,['beam_pov_l','beam_pov_r','beam_pov','beam_orglass'])));
+ // The body chrome primitive is the overhead lamp/control panel, not the rear-view glass.
+ // The stock rear-view housing is a connected shape in pessima_body / beam_gray (separate from its stalk).
+ // Its original rear-facing inset was untextured; fit the reflection to its measured glass opening,
+ // keeping all of the housing/roof geometry intact (local +Z faces the driver).
+ const mirrors=[...of('pessima_mirror_L',['jzx100_mirror']),...of('pessima_mirror_R',['jzx100_mirror'])];
+ let centerMirror=null;
+ function mountCenterMirror(){
+  const housing=of('pessima_body',['beam_gray'])[0];if(!housing)return null;
+  const p=housing.geometry.attributes.position;
+  // Validate the source housing bounds near its factory location before generating the inlay.
+  let measured=0;for(let i=0;i<p.count;i++)if(p.getX(i)>=-.102&&p.getX(i)<=.142&&p.getY(i)>=1.194&&p.getY(i)<=1.262&&p.getZ(i)>=-.304&&p.getZ(i)<=-.228)measured++;
+  if(measured<180)return null;
+  const right=V(.9799475,-.0237884,-.1978307).normalize(),up=V(.0072153,.9964332,-.0840764).normalize(),normal=V().crossVectors(right,up).normalize();
+  const center=V(.01957,1.22825,-.26365).addScaledVector(normal,.0104),w=.229,h=.054,r=.010,outline=[];
+  for(const [sx,sy,phase] of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,Math.PI*1.5]])for(let q=0;q<=8;q++){const a=phase+Math.PI*.5*q/8;outline.push([sx*(w/2-r)+r*Math.cos(a),sy*(h/2-r)+r*Math.sin(a)]);}
+  const pos=[center.x,center.y,center.z],uv=[.5,.5],ix=[];
+  for(const [x,y] of outline){const a=center.clone().addScaledVector(right,x).addScaledVector(up,y);pos.push(a.x,a.y,a.z);uv.push(.5-x/w,.5+y/h);}
+  for(let i=0;i<outline.length;i++)ix.push(0,i+1,(i+1)%outline.length+1);
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();ownedGeo.add(g);
+  const m=new T.MeshBasicMaterial({name:'JZX100 center mirror glass',color:0xbbc5d0,side:T.DoubleSide,toneMapped:true});ownedMat.add(m);const o=new T.Mesh(g,m);o.name='JZX100 stock interior mirror glass';o.userData.slMirror=true;source.add(o);return o;
+ }
+ const diagnostics={sourceNodes:j.nodes.length,sourceMeshes:j.meshes.length,sourceVertices:vertices,sourceTriangles:triangles,sourceTextures:tex.length,textureErrors,fit,dimensions:{length:size.z,width:size.x,height:size.y},groundMinY:0,front:'-Z',rightHandDrive:true,actualSteering:true,liveInstrumentPanel:cabinMode,sourceCredit:'BobrEx, Toyota Mark II 100 stock LX_M user supplied BeamNG mod'};
+ group.userData.dimensions=diagnostics.dimensions;group.userData.approximate=false;
+ function setRearMirrorTexture(texture){if(disposed||!cabinMode||!texture?.isTexture)return false;if(!centerMirror)centerMirror=mountCenterMirror();if(centerMirror){centerMirror.material.map=texture;centerMirror.material.needsUpdate=true;}for(const o of mirrors){if(o.userData.slMirror){o.material.map=texture;continue;}const g=o.geometry,p=g.attributes.position,b=g.boundingBox,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=1-clamp((p.getX(i)-b.min.x)/Math.max(.001,b.max.x-b.min.x),0,1);uv[i*2+1]=clamp((p.getY(i)-b.min.y)/Math.max(.001,b.max.y-b.min.y),0,1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));const m=new T.MeshBasicMaterial({name:'JZX100 original reflective surface',map:texture,color:0xbbc5d0,side:T.DoubleSide});ownedMat.add(m);o.material=m;o.userData.slMirror=true;}diagnostics.rearMirrors=mirrors.length+(centerMirror?1:0);return true;}
+ function removeStaticWipers(){return 0;}
+ let oldT=null,spin=0;
+ function update(s={}){if(disposed)return;const t=num(s.t),dt=oldT===null||t<oldT?0:clamp(t-oldT,0,.1);oldT=t;spin=(spin+num(s.speed)*dt/.316)%(2*Math.PI);steering.quaternion.setFromAxisAngle(axis,clamp(num(s.angle),-9,9));for(const {hub,roll,front} of wheels){hub.rotation.y=front?-clamp(num(s.delta),-.65,.65):0;roll.rotation.x=spin;}const kmh=Math.abs(num(s.speed)*3.6),rpm=Math.max(0,num(s.rpm));
+ for(const {pivot,kind,axis} of gauges){const v=kind==='speedo'?clamp(kmh/180,0,1):kind==='tacho'?clamp(rpm/8000,0,1):kind==='fuel'?clamp(num(s.fuelPct,.7),0,1):.55;pivot.quaternion.setFromAxisAngle(axis,2.35-4.7*v);}
+ const on=s.headlights!==false&&s.lights!==false;for(const m of heads)m.emissiveIntensity=on?1.15:0;for(const m of tails)m.emissiveIntensity=(on?.52:0)+clamp(num(s.brake),0,1)*1.6;
+ Object.assign(diagnostics,{speedKph:kmh,rpm,gear:s.gear,steeringRadians:num(s.angle),spin,headlightEmissive:heads[0]?.emissiveIntensity??0,tailEmissive:tails[0]?.emissiveIntensity??0});}
+ function dispose(){if(disposed)return;disposed=true;group.removeFromParent();for(const g of ownedGeo)g.dispose();for(const m of ownedMat)m.dispose();for(const t of ownedTex)t.dispose();ownedGeo.clear();ownedMat.clear();ownedTex.clear();}
+ update({speed:0,rpm:800,angle:0,gear:0,t:0});if(options.rearTexture)setRearMirrorTexture(options.rearTexture);const ready=Promise.all(promises).then(()=>diagnostics);
+ return {group,source,nodes,materials:mats,parts,fit,ready,diagnostics,update,setRearMirrorTexture,removeStaticWipers,dispose,instrumentMaterials,sl70Parts,wheels};
+}
+root.severJZX100={create,decodeGLB};
+})(typeof window!=='undefined'?window:globalThis);
