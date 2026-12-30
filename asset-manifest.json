@@ -318,22 +318,34 @@
     "sha256": "02b06a968b15e371b9aec0d2e55ca35151045ea40923a70557833f6f07ae63a4",
     "gzip": false
   },
-  "sl176Patch": {
-    "path": "./sl176Patch.gz",
-    "bytes": 3579808,
-    "sha256": "500985649452a2914a749237ecf0604c493062819af3291718f5507a15a5a9f4",
-    "gzip": true
-  },
   "slGrantaGLB": {
-    "path": "./slGrantaGLB.gz",
-    "bytes": 12843267,
-    "sha256": "7fe46e298c144969ef6faccd3266e5071d904ad4326e87a537f1c772fa674821",
+    "path": "./slGrantaGLB177.gz",
+    "bytes": 15460925,
+    "sha256": "d1ed994c3b0ab5b7ac547e5b682a12b7c076eb74939f36e1de7ada9c66f4750b",
     "gzip": true
   },
   "slGrantaHelper": {
-    "path": "./slGrantaHelper.bin",
+    "path": "./slGrantaHelper177.bin",
     "bytes": 14220,
-    "sha256": "766818aedbf3da86d5c1f239abbc890b3498a7cbcf7391b972dbce3e3e6e5409",
+    "sha256": "656d93216b3e238412341fdba436dcb6254304ff8e54f5a3cf853cd34956c523",
+    "gzip": false
+  },
+  "sl177Patch": {
+    "path": "./sl177Patch.gz",
+    "bytes": 3543784,
+    "sha256": "6535034e58bfb3d52cad29cf4b463090d81d56dcf48d4917165f4059e72e29eb",
+    "gzip": true
+  },
+  "slGrantaPaintedBumpers": {
+    "path": "./slGrantaPaintedBumpers.gz",
+    "bytes": 944847,
+    "sha256": "007cacefc878a429e9e2b9c332000f3b441c0d7a3281f88927408e24de535ff0",
+    "gzip": true
+  },
+  "slGrantaPaintedHelper": {
+    "path": "./slGrantaPaintedHelper.bin",
+    "bytes": 4414,
+    "sha256": "c8332e84f133ffd91db0c49f054c0a4e6797f116bb027447057f2f0d7ac5555c",
     "gzip": false
   }
 }

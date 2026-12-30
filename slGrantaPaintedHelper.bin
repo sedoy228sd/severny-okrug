@@ -1,0 +1,24 @@
+/* Factory painted bumper variant; Orbit Workshop / Horoshycheloveck user supplied Granta mod. Shared Granta vehicle meshes/materials are unchanged. */
+;(function installGrantaPainted(root){
+'use strict';
+function create(T,options={}){
+ const provider=root.severGranta;if(!provider?.create)throw Error('Missing shared Granta helper');
+ const payload=root.slGrantaPaintedBumpers;if(!payload)throw Error('Missing Granta painted bumper assembly');
+ const {j,bin}=provider.decodeGLB(payload);const rig=provider.create(T,options);const V=(...v)=>new T.Vector3(...v);
+ const comp={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array},sz={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},attrs={POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv'};
+ function acc(i){const a=j.accessors[i],b=j.bufferViews[a.bufferView],A=comp[a.componentType],n=sz[a.type],len=A.BYTES_PER_ELEMENT*n,stride=b.byteStride??len,off=bin.byteOffset+(b.byteOffset??0)+(a.byteOffset??0);if(!A||!n||a.sparse)throw Error('Invalid painted bumper accessor');let data;if(stride===len&&off%A.BYTES_PER_ELEMENT===0)data=new A(bin.buffer,off,a.count*n).slice();else{data=new A(a.count*n);const view=new DataView(bin.buffer,off,(a.count-1)*stride+len),get={5120:'getInt8',5121:'getUint8',5122:'getInt16',5123:'getUint16',5125:'getUint32',5126:'getFloat32'}[a.componentType];for(let q=0;q<a.count;q++)for(let k=0;k<n;k++)data[q*n+k]=view[get](q*stride+k*A.BYTES_PER_ELEMENT,true);}return new T.BufferAttribute(data,n,!!a.normalized);}
+ const oldNames=new Set(['Granta orbit2190_bumper_F_early_dorestyle_basic','Granta orbit2190_bumper_R_early_basic']);const geo=new Set(),mats=j.materials.map(m=>{const found=rig.materials.find(old=>old.name===m.name);if(!found)throw Error('Unknown painted bumper material '+m.name);return found});
+ let removedCount=0,removedTriangles=0,addedTriangles=0,removedVertices=0,addedVertices=0;
+ function tri(g){return (g.index?.count||g.attributes.position.count)/3;}
+ // Remove the original stock front and rear bumper meshes from render and all indexed-node lookups.
+ for(const [id,list] of rig.nodes){const keep=list.filter(o=>!oldNames.has(o.name));if(keep.length!==list.length){for(const o of list){if(oldNames.has(o.name)&&o.parent){o.removeFromParent();removedCount++;removedTriangles+=tri(o.geometry);removedVertices+=o.geometry.attributes.position.count;}}if(keep.length)rig.nodes.set(id,keep);else rig.nodes.delete(id);}}
+ const front=[],rear=[];
+ function visit(i,parent){const n=j.nodes[i],l=new T.Matrix4();if(n.matrix)l.fromArray(n.matrix);else l.compose(V(...(n.translation||[0,0,0])),new T.Quaternion(...(n.rotation||[0,0,0,1])),V(...(n.scale||[1,1,1])));const world=new T.Matrix4().multiplyMatrices(parent,l);
+ if(n.mesh!==undefined){const list=[];for(const p of j.meshes[n.mesh].primitives){const g=new T.BufferGeometry();geo.add(g);for(const [name,id] of Object.entries(p.attributes))if(attrs[name])g.setAttribute(attrs[name],acc(id));if(p.indices!==undefined)g.setIndex(acc(p.indices));g.applyMatrix4(world);g.computeBoundingBox();g.computeBoundingSphere();const m=new T.Mesh(g,mats[p.material]);m.name='Granta painted '+n.name;m.castShadow=!m.material.transparent;m.receiveShadow=true;rig.source.add(m);list.push(m);addedTriangles+=tri(g);addedVertices+=g.attributes.position.count;(n.name.includes('bumper_R_early')?rear:front).push({mesh:m,remove:null});}rig.nodes.set(3000+i,list);}
+ for(const k of n.children||[])visit(k,world);}
+ for(const i of j.scenes[j.scene??0].nodes)visit(i,new T.Matrix4());
+ rig.sl70Parts.front=front;rig.sl70Parts.rear=rear;rig.group.name='Lada Granta painted factory bumpers';Object.assign(rig.diagnostics,{sourceTriangles:rig.diagnostics.sourceTriangles-removedTriangles+addedTriangles,sourceVertices:rig.diagnostics.sourceVertices-removedVertices+addedVertices,modelVariant:'stock + factory painted bumper assembly',sourceCredit:'Horoshycheloveck / Orbit Workshop, painted bumpers from granta2017_classic_86hp.pc; shared Standard drivetrain',factoryPaintedBumpers:true,removedBasicBumpers:removedCount,paintedFrontMeshes:front.map(o=>o.mesh.name),paintedRearMeshes:rear.map(o=>o.mesh.name)});
+ const dispose=rig.dispose;let disposed=false;rig.dispose=()=>{if(disposed)return;disposed=true;for(const g of geo)g.dispose();geo.clear();dispose();};return rig;
+}
+root.severGrantaPainted={create};
+})(typeof window!=='undefined'?window:globalThis);
