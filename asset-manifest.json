@@ -342,12 +342,6 @@
     "sha256": "c8332e84f133ffd91db0c49f054c0a4e6797f116bb027447057f2f0d7ac5555c",
     "gzip": false
   },
-  "sl179Patch": {
-    "path": "./sl179Patch.gz",
-    "bytes": 3586257,
-    "sha256": "64a61c1a0aa9f11b8d6207342920a11930c0604c4ecc9c8ca516f9108c0b63a4",
-    "gzip": true
-  },
   "slX5GLB": {
     "path": "./slX5GLB.gz",
     "bytes": 11566447,
@@ -370,6 +364,24 @@
     "path": "./slX6Helper.bin",
     "bytes": 15813,
     "sha256": "9b23aa2cd1dcf8a716d051c7331162f753a2aa834685334bd0a54dbd3773152c",
+    "gzip": false
+  },
+  "sl180Patch": {
+    "path": "./sl180Patch.gz",
+    "bytes": 3587835,
+    "sha256": "94712026f5d82953bcd49b0b3a709625386691c0621ee4b234a14a4aedf41f89",
+    "gzip": true
+  },
+  "slGelikGLB": {
+    "path": "./slGELIKGLB.gz",
+    "bytes": 12216632,
+    "sha256": "9d5d013ef54838a431b46847d8a492c59947a6ab8558c3fc1597941c18560c9e",
+    "gzip": true
+  },
+  "slGelikHelper": {
+    "path": "./slGELIKHelper.bin",
+    "bytes": 15622,
+    "sha256": "2360b6fe8b5a57ac3a80752b3e64bfb9ec71e52da8f7434d76dc203b845c6758",
     "gzip": false
   }
 }
