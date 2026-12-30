@@ -133,15 +133,15 @@
     "gzip": true
   },
   "slJZX100GLB": {
-    "path": "./slJZX100GLB86.gz",
-    "bytes": 5624639,
-    "sha256": "24c96ea512189799d15867fa9d1c43308d35724b41103a885a6ee24a908e200f",
+    "path": "./slJZX100GLB161.gz",
+    "bytes": 8579262,
+    "sha256": "e4bf4216ff8bfbcbb108d8e4b98b129e5ae7ca3e4f58ba772c4ed104df21cdd1",
     "gzip": true
   },
   "slJZX100Helper": {
-    "path": "./slJZX100Helper.bin",
-    "bytes": 13041,
-    "sha256": "afb740b733c4a27e28da00081fabbbdd746dfeb2424a8392704b9adf131ec573",
+    "path": "./slJZX100Helper161.bin",
+    "bytes": 15540,
+    "sha256": "153f380d77d3faacfceeba34dbe227499ca73a676c4d06017212bccbfd06655a",
     "gzip": false
   },
   "slVaz2114GLB": {
@@ -264,10 +264,16 @@
     "sha256": "24a278d130caec115d4ab0bba67eb6da95dac239ddf3095c0141deb2bbca8687",
     "gzip": false
   },
-  "sl160Patch": {
-    "path": "./sl160Patch.gz",
-    "bytes": 3362768,
-    "sha256": "a091264618853fc41f7a8adae0f5ef4f20d23666995e2f3d589ffbafcd41460f",
+  "sl161Patch": {
+    "path": "./sl161Patch.gz",
+    "bytes": 3384522,
+    "sha256": "1bf5025b0dcb1dfe57dbc1c4641c3d9444ba2c2f240118609d26dbc083408e30",
+    "gzip": true
+  },
+  "sl161MarkAudio": {
+    "path": "./sl161MarkAudio.gz",
+    "bytes": 1876940,
+    "sha256": "eb9b855dd79691496c1aef2ec9bb198708bdf470f41d654bf596534418be9a14",
     "gzip": true
   }
 }
