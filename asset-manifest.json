@@ -277,9 +277,9 @@
     "gzip": true
   },
   "slOctaviaHelper": {
-    "path": "./slOctaviaHelper.bin",
-    "bytes": 14565,
-    "sha256": "984710723cf112eb724ed8e4192bb7569bf4540c86a58d0bbb77b3db2559732c",
+    "path": "./slOctaviaHelper172.bin",
+    "bytes": 15125,
+    "sha256": "a0e84a9f3be0e97a20393f162ecbb433db415229a7b315277a8c32430aaa17ef",
     "gzip": false
   },
   "sl169Asphalt": {
@@ -306,7 +306,7 @@
     "sha256": "0f9f0fc0438f99cdd9e33cfadc9ba01c527f74c1085fdac425e06e6a808a7736",
     "gzip": false
   },
-  "sl171Patch": {
+  "sl172Patch": {
     "path": "./sl171Patch.gz",
     "bytes": 3455470,
     "sha256": "831c4c63a33435842c361b6a1abdaa07552eeda43f802a81e5029b2250929fa8",
