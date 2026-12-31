@@ -41,6 +41,13 @@ function state(s,map){
   for(const k of ['x','s','heading','px','ps','ph']){if(!Number.isFinite(s[k])||Math.abs(s[k])>1e7)throw fail(400,'Некорректная позиция');out[k]=Math.round(s[k]*1000)/1000;}
   for(const [k,min,max] of [['speed',0,120],['angle',-10,10],['brake',0,1],['gear',-1,8],['lift',0,15],['delta',-1,1],['pitch',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['roll',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['ht',-.5,map==='mud'?2.8:2],['rpm',0,20000],['gas',0,1]]){if(s[k]!==undefined&&Number.isFinite(s[k]))out[k]=Math.max(min,Math.min(max,s[k]));}
   if(map==='mud'&&s.needHelp===true&&(out.speed||0)<=4.5)out.needHelp=true;
+  const w207=s.winch207;
+  if(map==='mud'&&w207&&typeof w207==='object'&&[1,-1].includes(w207.end)&&Number.isFinite(w207.length)&&w207.length>=1.7&&w207.length<=18&&Number.isFinite(w207.force)&&w207.force>=0&&w207.force<=19000){
+    const tree=v=>Array.isArray(v)&&v.length===4&&v.every(Number.isFinite)&&Math.hypot(v[0]-out.x,v[1]-out.s)<=24&&Math.abs(v[2])<1000&&v[3]>=.09&&v[3]<=1.05?v.map(n=>Math.round(n*1000)/1000):null;
+    const a=tree(w207.anchor),b=tree(w207.via);
+    if(a&&(!w207.via||b&&Math.hypot(a[0]-b[0],a[1]-b[1])>=1.4&&Math.hypot(a[0]-b[0],a[1]-b[1])<=18))
+      out.winch207={end:w207.end,length:Math.round(w207.length*1000)/1000,force:Math.round(w207.force),anchor:a,...(b?{via:b}:{})};
+  }
   // Sender-local monotonic sample time (performance.now milliseconds), not wall-clock.
   if(Number.isFinite(s.sampleAt)&&s.sampleAt>=0&&s.sampleAt<=1e12)out.sampleAt=Math.round(s.sampleAt*10)/10;
   out.signal=Number.isInteger(s.signal)&&s.signal>=0&&s.signal<=3?s.signal:0;out.signalOn=out.signal!==0&&s.signalOn===true;out.siren=s.vehicle==='octavia_dps'&&s.siren===true;
@@ -712,12 +719,133 @@ function toolSync(world,p,msg,now){
  return {...(ack?{toolAck:ack}:{}),toolHistory:{epoch:world.trafficEpoch,first:1,latest,cursor:cursor+events.length,events}};
 }
 
+// Canonical log segments: deterministic split from a host-approved settled tree.
+function sl207Clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function sl207PointDistance(x,s,ax,as,bx,bs){const dx=bx-ax,ds=bs-as,d2=dx*dx+ds*ds,t=d2>1e-8?sl207Clamp(((x-ax)*dx+(s-as)*ds)/d2,0,1):0;return Math.hypot(x-ax-dx*t,s-as-ds*t);}
+function sl207Split(e){
+  const dx=e.bx-e.ax,ds=e.bs-e.as,dy=e.by-e.ay,length=Math.hypot(dx,ds,dy),count=Math.max(1,Math.min(8,Math.ceil(length/3.5))),dir=Math.atan2(dx,ds),pitch=Math.atan2(dy,Math.hypot(dx,ds));
+  const pieces=[];
+  for(let n=0;n<count;n++){const f=(n+.5)/count,radius=Math.max(.065,e.r*(1-.72*f));pieces.push({key:e.key,piece:n,length:length/count,radius,x:e.ax+f*dx,s:e.as+f*ds,y:e.ay+f*dy,dir,pitch,owner:null,placed:false});}
+  return pieces;
+}
+function sl207PieceId(key,piece){return key+'/'+piece;}
+function sl207PieceDistance(p,x,s){const half=p.length*.5*Math.cos(p.pitch),dx=Math.sin(p.dir)*half,ds=Math.cos(p.dir)*half;return sl207PointDistance(x,s,p.x-dx,p.s-ds,p.x+dx,p.s+ds);}
+
+// FIX207 P2P log authority; independent cursor and acknowledgements.
+function sl207LogRoom(world){return world.logHistory??={next:1,events:[],pieces:new Map(),cut:new Set()};}
+function sl207LogEmit(h,e){const a={seq:h.next++,...e};h.events.push(a);return a;}
+function logDrop(world,id){
+  const h=world.logHistory;if(!h)return;
+  for(const p of h.pieces.values())if(p.owner===id){p.owner=null;sl207LogEmit(h,{op:'return',key:p.key,piece:p.piece,playerId:id});}
+}
+function logSync(world,p,msg,now){
+  if(world.map!=='mud'||!Number.isSafeInteger(msg.logCursor))return {};
+  const h=sl207LogRoom(world),a=msg.logAction;let ack;
+  // Keep the accepted event history bounded; always retain disconnect releases.
+  if(a&&typeof a.id==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(a.id)){
+    const cache=p.logAcks??=new Map();ack=cache.get(a.id);
+    if(!ack){
+      let e=null,reason='Действие с брёвнами не принято';
+      const validActor=p.state.walk&&!p.riding&&Number.isFinite(p.state.px+p.state.ps)&&now-(p.logAt??0)>=300;
+      if(validActor&&h.events.length<8192&&typeof a.key==='string'&&/^T[0-8]:-?\d+:-?\d+$/.test(a.key)){
+        const source=world.toolHistory?.events.find(q=>q.kind==='tree'&&q.key===a.key);
+        if(a.op==='cut'&&source&&!h.cut.has(a.key)&&[a.ax,a.as,a.ay,a.bx,a.bs,a.by].every(Number.isFinite)){
+          const len=Math.hypot(a.bx-a.ax,a.bs-a.as,a.by-a.ay),baseTravel=Math.hypot(source.x-a.ax,source.s-a.as),maxSlope=Math.abs(a.by-a.ay)/Math.max(.1,len);
+          if(len>=1.55&&Math.abs(len-(source.h-.34))<.35&&baseTravel<=source.h+4&&Math.abs(a.ay)<=1000&&Math.abs(a.by)<=1000&&maxSlope<.8&&sl207PointDistance(p.state.px,p.state.ps,a.ax,a.as,a.bx,a.bs)<=2.9){
+            e={op:'cut',key:a.key,r:source.r,ax:a.ax,as:a.as,ay:a.ay,bx:a.bx,bs:a.bs,by:a.by};
+            const pieces=sl207Split(e);for(const q of pieces)h.pieces.set(sl207PieceId(q.key,q.piece),q);h.cut.add(e.key);
+          }
+        }else if(Number.isInteger(a.piece)&&a.piece>=0&&a.piece<8){
+          const q=h.pieces.get(sl207PieceId(a.key,a.piece));
+          if(q&&a.op==='take'&&!q.owner&&![...h.pieces.values()].some(t=>t.owner===p.id)&&sl207PieceDistance(q,p.state.px,p.state.ps)<=2.5){q.owner=p.id;e={op:'take',key:q.key,piece:q.piece};}
+          else if(q&&q.owner===p.id&&a.op==='return'){q.owner=null;e={op:'return',key:q.key,piece:q.piece};}
+          else if(q&&q.owner===p.id&&a.op==='place'&&[a.x,a.s,a.y,a.dir,a.pitch].every(Number.isFinite)&&Math.hypot(a.x-p.state.px,a.s-p.state.ps)<3.5&&Math.abs(a.x)<=100000&&a.s>=-120&&a.s<=200000&&Math.abs(a.y)<=1000&&Math.abs(a.pitch)<=.52&&Math.abs(a.dir)<=Math.PI*2){
+            Object.assign(q,{x:a.x,s:a.s,y:a.y,dir:a.dir,pitch:a.pitch,owner:null,placed:true});e={op:'place',key:q.key,piece:q.piece,x:q.x,s:q.s,y:q.y,dir:q.dir,pitch:q.pitch};
+          }
+        }
+      }
+      if(e){const event=sl207LogEmit(h,{...e,playerId:p.id,id:p.id+':'+a.id});ack={id:a.id,ok:true,seq:event.seq};p.logAt=now;}
+      else ack={id:a.id,ok:false,message:reason};
+      cache.set(a.id,ack);if(cache.size>64)cache.delete(cache.keys().next().value);
+    }
+  }
+  // A nonwalking owner cannot hold a section; revert to the last canonical ground location.
+  if(!p.state.walk||p.riding)logDrop(world,p.id);
+  const latest=h.next-1,cursor=Math.max(0,Math.min(latest,msg.logCursor)),events=h.events.slice(cursor,cursor+48);
+  return {...(ack?{logAck:ack}:{}),logHistory:{epoch:world.trafficEpoch,first:1,latest,cursor:cursor+events.length,events}};
+}
+
+// FIX207 recovery equipment: persistent active traction-board snapshot.
+// A revision is sent only on change. Each player owns two boards; departed
+// player's equipment stays in the room and can be retrieved by another driver.
+function gearSync(world,p,msg,now){
+ if(typeof world.map!=='string'||!world.map.startsWith('mud')||!Number.isSafeInteger(msg.gearCursor))return {};
+ const room=world.recoveryGear??={rev:0,boards:new Map()};
+ const st=p.state,a=msg.gearAction;let ack;
+ const validPos=(x,s)=>Number.isFinite(x)&&Number.isFinite(s)&&Math.abs(x)<=100000&&s>=-120&&s<=200000;
+ const norm=n=>Math.round(n*1000)/1000;
+ const inReach=(x,s)=>validPos(x,s)&&Math.hypot(st.px-x,st.ps-s)<=2.35;
+ // Every command is idempotent on this authenticated room membership.
+ if(a&&typeof a.id==='string'&&/^[a-zA-Z0-9_-]{1,48}$/.test(a.id)){
+   p.gearAcks??=new Map();ack=p.gearAcks.get(a.id);
+   if(!ack){
+     let ok=false,message='Инструмент · действие недоступно';
+     if(st.walk&&!p.riding&&now-(p.gearAt??0)>=250){
+       if(a.kind==='add'&&inReach(a.x,a.s)&&Math.hypot(st.x-a.x,st.s-a.s)<=4.5&&
+          [a.y,a.heading,a.grade,a.maxGap].every(Number.isFinite)&&Math.abs(a.y)<=5000&&Math.abs(a.heading)<=Math.PI*2&&Math.abs(a.grade)<=.371&&a.maxGap>=0&&a.maxGap<=.231){
+         const all=[...room.boards.values()];
+         if(all.filter(b=>b.owner===p.id).length>=2)message='Оба твоих сэнд-трака уже установлены';
+         else if(all.length>=64)message='В комнате слишком много сэнд-траков';
+         else if(all.some(b=>Math.hypot(a.x-b.x,a.s-b.s)<.68))message='Сэнд-траки перекрываются';
+         else{
+           const id=p.id+':'+a.id;
+           // Do not quantize authored pose: late participants use precisely the
+           // same mesh support height/grade as the client which placed it.
+           const b={id,owner:p.id,x:a.x,s:a.s,y:a.y,heading:a.heading,grade:a.grade,maxGap:a.maxGap};
+           room.boards.set(id,b);ok=true;message='Сэнд-трак установлен';room.rev++;
+         }
+       }else if(a.kind==='remove'&&typeof a.boardId==='string'&&a.boardId.length<=128){
+         const b=room.boards.get(a.boardId);
+         if(b&&inReach(b.x,b.s)&&(b.owner===p.id||!world.players.has(b.owner))){
+           // Protect any other player's parked or moving vehicle from suddenly
+           // losing its support. The local client checks its own exact wheel
+           // footprints before sending this request.
+           const occupied=[...world.players.values()].some(q=>{
+             if(q===p)return false;const u=q.state,dx=b.x-u.x,ds=b.s-u.s,co=Math.cos(u.heading),si=Math.sin(u.heading);
+             return Math.abs(dx*co-ds*si)<1.50&&Math.abs(dx*si+ds*co)<2.80;
+           });
+           if(occupied)message='Под машиной другого игрока · сначала освободите сэнд-трак';
+           else {room.boards.delete(b.id);ok=true;message='Сэнд-трак убран';room.rev++;}
+         }
+       }
+     }
+     if(ok)p.gearAt=now;
+     ack={id:a.id,ok,message};p.gearAcks.set(a.id,ack);if(p.gearAcks.size>96)p.gearAcks.delete(p.gearAcks.keys().next().value);
+   }
+ }
+ // Jack is a live owner-specific support, not an unattended room object.
+ // Geometry moves slowly, while actual vehicle attitude is in the normal
+ // vehicle pose channel. Never accept a jack far away from its own vehicle.
+ const jack=msg.gearJack;
+ p.recoveryJack=null;
+ if(st.walk&&!p.riding&&jack&&Array.isArray(jack.foot)&&Array.isArray(jack.head)&&jack.foot.length===3&&jack.head.length===3&&
+    [...jack.foot,...jack.head,jack.height].every(Number.isFinite)){
+   const [x,y,s]=jack.foot,[hx,hy,hs]=jack.head,d=hy-y;
+   if(validPos(x,s)&&validPos(hx,hs)&&Math.abs(y)<=5000&&Math.hypot(x-st.x,s-st.s)<=3.5&&Math.hypot(hx-x,hs-s)<=.38&&d>=.035&&d<=.78&&jack.height>=0&&jack.height<=.161){
+     p.recoveryJack={owner:p.id,foot:jack.foot.map(norm),head:jack.head.map(norm),height:norm(jack.height)};
+   }
+ }
+ return {...(ack?{gearAck:ack}:{}),
+   ...(msg.gearCursor!==room.rev?{gearHistory:{epoch:world.trafficEpoch,rev:room.rev,boards:[...room.boards.values()]}}:{gearHistory:{epoch:world.trafficEpoch,rev:room.rev}}),
+   gearJacks:[...world.players.values()].filter(q=>q.recoveryJack&&q.state.walk&&!q.riding&&now-q.seen<2500).map(q=>q.recoveryJack)};
+}
+
 function room(c,hostId){
  const world={map:c.map,gameMode:c.gameMode,trafficEpoch:Date.now(),players:new Map(),chat:[],towLinks:[],towRequests:[],mudHistoryKeep:true,game:createGame(c.gameMode)};
  function drop(id){
    const p=world.players.get(id);if(!p)return;
    for(const q of world.players.values())if(q.riding===id)seatExit(world,q,'Водитель вышел из комнаты');
-   world.players.delete(id);
+   logDrop(world,id);world.players.delete(id);
    gameMemberGone(world,p,Date.now());memberNotice(world,p,'leave');
    towClear(world,Date.now());
  }
@@ -745,7 +873,7 @@ function room(c,hostId){
    const cursor=typeof msg.chatSince==='string'?world.chat.findIndex(x=>x.id===msg.chatSince):-1;
    return {id,serverTime:now,trafficEpoch:world.trafficEpoch,players:[...world.players.values()].map(q=>({id:q.id,name:q.name,t:q.t,seq:q.seq,...q.state,riding:q.riding??null,passenger:[...world.players.values()].find(r=>r.riding===q.id)?.id??null,voice:false})),
      gameProtocol:1,gameMode:world.gameMode,game:gameSnapshot(world,now),weather:c.weather,mudTime:c.mudTime,traffic:c.traffic,max:c.max,
-     seatProtocol:1,seatAck,seatExit:p.seatExit??null,...towView(world,p,towAck),...mudHistView(world,p,msg),...toolSync(world,p,msg,now),
+     seatProtocol:1,seatAck,seatExit:p.seatExit??null,...towView(world,p,towAck),...mudHistView(world,p,msg),...toolSync(world,p,msg,now),...gearSync(world,p,msg,now),...logSync(world,p,msg,now),
      ...(world.map==='mud'?{mudHistoryPolicy:1,mudHistoryKeep:true}:{}),
      chat:world.chat.slice(cursor+1),chatLatest:world.chat.at(-1)?.id||'',...(chatAck?{chatAck}:{}),...(gameAck?{gameAck}:{})};
  }
@@ -756,14 +884,14 @@ function unpack(value,type){
   try{
     if(value.length>32000||!value.trim().startsWith("SO1."))throw Error();
     const o=JSON.parse(atob(value.trim().slice(4)));
-    if(type==="offer"&&o.cfg?.protocol!==3)throw Error();
+    if(type==="offer"&&o.cfg?.protocol!==4)throw Error();
     if(o.type!==type||typeof o.sdp!=="string"||!/^\w{32}$/.test(o.key)||!o.sdp.includes("m=application")||/m=(audio|video)/.test(o.sdp))throw Error();
     return o;
   }catch{throw Error("Проверьте код целиком · "+(type==="offer"?"приглашение":"ответ"))}
 }
 // MQTT 3.1.1 over WSS, clean sessions, QoS 0, no retained messages.
 // Only public listings, anonymous discovery and encrypted handshakes.
-const prefix="severny-okrug/rooms-v3/";
+const prefix="severny-okrug/rooms-v4/";
 const encode=s=>Array.from(new TextEncoder().encode(s));
 const str=s=>{const b=encode(s);return [b.length>>8,b.length&255,...b]};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -947,7 +1075,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  window.addEventListener("focus",wake,{signal:lifetime.signal});
  document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
  lifetime.signal.addEventListener("abort",stop,{once:true});
- function valid(c){return c&&c.protocol===3&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
+ function valid(c){return c&&c.protocol===4&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
    try{
@@ -968,6 +1096,26 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  invite.querySelector("#peerJoin").onclick=()=>launch(true);
 }
 
+// FIX207: chunk potentially large combined room snapshots, preserving reliable order.
+// A single data-channel send stays below 64KiB even for escaped Unicode. The
+// receiver validates sequence and limits both fragments and the aggregate size.
+function sl207WireSend(ch,obj){
+ const payload=JSON.stringify(obj),partSize=6000;
+ if(payload.length<=partSize){ch.send(payload);return;}
+ if(payload.length>250000)throw Error('P2P snapshot exceeds limit');
+ const total=Math.ceil(payload.length/partSize);
+ for(let part=0;part<total;part++)ch.send(JSON.stringify({so207Part:part,total,payload:payload.slice(part*partSize,(part+1)*partSize)}));
+}
+function sl207WireReceive(peer,msg){
+ if(!msg||!Object.hasOwn(msg,'so207Part')){if(peer.wire207)throw Error('Incomplete P2P snapshot');return msg;}
+ const part=msg.so207Part,total=msg.total,data=msg.payload;
+ if(!Number.isInteger(part)||!Number.isInteger(total)||total<2||total>42||part<0||part>=total||typeof data!=='string'||data.length>6000||!data.length)throw Error('Invalid P2P fragment');
+ if(part===0){if(peer.wire207)throw Error('Overlapping P2P snapshots');peer.wire207={next:0,total,chunks:[],size:0};}
+ const q=peer.wire207;if(!q||q.total!==total||q.next!==part)throw Error('Out of order P2P fragment');
+ q.next++;q.size+=data.length;if(q.size>250000)throw Error('P2P snapshot exceeds limit');q.chunks.push(data);
+ if(q.next<total)return null;
+ peer.wire207=null;return JSON.parse(q.chunks.join(''));
+}
 function connect(c,sample,receive,gone){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
@@ -1008,11 +1156,12 @@ function connect(c,sample,receive,gone){
     ch.onmessage=e=>{
       try{
         if(!peers.has(p)||typeof e.data!=="string"||e.data.length>250000)throw Error();
-        const msg=JSON.parse(e.data);
+        let msg=JSON.parse(e.data);
+        if(!host){msg=sl207WireReceive(p,msg);if(msg===null)return;}
         if(host){
           if(!hostSampled){const own=sample();if(own){const self=local.sync(id,own);if(self){hostSampled=true;receive(self)}}}
           const reply=local.sync(p.id,msg);if(!reply)throw Error();
-          ch.send(JSON.stringify(reply));
+          sl207WireSend(ch,reply);
         }else{
           if(!Array.isArray(msg.players)||msg.players.length>max||msg.gameMode!==gameMode||!Number.isFinite(msg.serverTime))throw Error();
           waiting=0;receive(msg);
@@ -1039,9 +1188,9 @@ function connect(c,sample,receive,gone){
         const t=setTimeout(finish,4500);
         pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")finish()};
       });
-      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:3}});return p}if(pending!==p)return;
+      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:4}});return p}if(pending!==p)return;
       const {type,sdp}=pc.localDescription;
-      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:3}:undefined});
+      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:4}:undefined});
       say(host?"Отправьте этот код одному другу. Для следующего создайте новый.":"Отправьте этот ответ ведущему и дождитесь подключения.");
     }catch{if(remote)remove(p);else if(pending===p){remove(p);say("Ошибка WebRTC. Создайте новое приглашение")}}
   }
@@ -1066,7 +1215,7 @@ function connect(c,sample,receive,gone){
   let directory,advertTimer,joinTimeout;
   async function discover(){
     const auth=await identity();publicKey=auth.pub;if(closed)return;
-    const cfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:3};
+    const cfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:4};
     if(host){
       let lastAd=0;
       const count=()=>1+[...peers].filter(p=>p.ch?.readyState==="open").length;
