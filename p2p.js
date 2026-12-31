@@ -5,167 +5,749 @@ const uid=()=>crypto.randomUUID().replaceAll("-","");
 const modes="free rally race drift drag sprint timeattack convoy tandem teamdrift tournament pursuit tag delivery routeconvoy power".split(" ");
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.s-b.s);
 const clean=(s,n)=>typeof s==="string"?s.replace(/[<>\x00-\x1f]/g,"").slice(0,n):"";
+let sequence=0,chatSequence=0;
+const MAX_CHAT_HISTORY=40,CHAT_MIN_INTERVAL=750,CHAT_WINDOW_MS=10000,CHAT_MAX_WINDOW=8,CHAT_ACK_CACHE=64;
+function randomInt(n){if(n<1)throw Error('empty group');const a=new Uint32Array(1),limit=2**32-(2**32%n);do{crypto.getRandomValues(a)}while(a[0]>=limit);return a[0]%n;}
+const cars=new Set(['bmw','audi','lada','e60','vaz7','subaru','markii','sclass','honda','jzx81','taycan','g63','jzx100','vaz2114','cls63','skyline','f90','f10','chaser','octavia','octavia_dps','priora','granta','granta_painted','x5','x6','gelik']);
+const partKeys=['front','rear','hood','left','right','headLeft','headRight','tailLeft','tailRight','rearLeft','rearRight','bullbar'];
+const fail=(status,message)=>Object.assign(new Error(message),{status});
+// FIX135: only catalog IDs and bounded transform values travel over the relay.
+const vinylZones=new Set(["leftBody","rightBody","frontBody","rearBody","hood","roof","trunk","frontGlass","rearGlass","leftGlass","rightGlass"]);
+function vinyls(list){
+  if(!Array.isArray(list))return [];
+  const bound=(v,min,max,d)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):d;
+  return list.slice(0,12).filter(v=>v&&typeof v==="object"&&!Array.isArray(v)&&typeof v.id==="string"&&/^V[0-9]{3}$/.test(v.id)&&Number(v.id.slice(1))>=1&&Number(v.id.slice(1))<=220&&vinylZones.has(v.zone)).map(v=>({id:v.id,zone:v.zone,x:Math.round(bound(v.x,0,100,50)),y:Math.round(bound(v.y,0,100,50)),size:Math.round(bound(v.size,.12,2.4,.65)*100)/100,angle:Math.round(bound(v.angle,-180,180,0))}));
+}
+function tuning(t,vehicle){
+  if(!t||typeof t!=='object'||Array.isArray(t))return undefined;
+  const color=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)?v.toLowerCase():null;
+  const clamp=(n,max)=>Number.isFinite(n)?Math.round(Math.max(0,Math.min(max,n))*10)/10:0;
+  const camber=n=>Number.isFinite(n)?Math.round(Math.max(-10,Math.min(3,n))*10)/10:0;
+  const limit=vehicle==='audi'||vehicle==='markii'?4.5:6,legacy=clamp(t.lower,limit);
+  const liftLimit=["g63","gelik","x5","x6"].includes(vehicle)?27:24;
+  const height=n=>Number.isFinite(n)?Math.round(Math.max(-limit,Math.min(liftLimit,n))*10)/10:-legacy;
+  const frontHeight=height(t.frontHeight),rearHeight=height(t.rearHeight),lower=Math.round(Math.max(0,-(frontHeight+rearHeight)/2)*10)/10;
+  const plateCountry=['stock','ru','by','kz','ua','de','eu','custom'].includes(t.plateCountry)?t.plateCountry:'stock';
+  const plateText=typeof t.plateText==='string'?t.plateText.toUpperCase().replace(/[^0-9A-ZА-ЯЁІЇЄЎ -]/g,'').replace(/\s+/g,' ').trim().slice(0,12):'';
+  const plateRegion=typeof t.plateRegion==='string'?t.plateRegion.toUpperCase().replace(/[^0-9A-ZА-ЯЁІЇЄЎ]/g,'').slice(0,4):'';
+  return {body:color(t.body),wheels:color(t.wheels),tint:clamp(t.tint,95),lower,frontHeight,rearHeight,plateCountry,plateText,plateRegion,frontCamber:camber(t.frontCamber),rearCamber:camber(t.rearCamber),frontOffset:Number.isFinite(t.frontOffset)?Math.round(Math.max(-4,Math.min(10,t.frontOffset))*10)/10:0,rearOffset:Number.isFinite(t.rearOffset)?Math.round(Math.max(-4,Math.min(10,t.rearOffset))*10)/10:0,paintFinish:["stock","gloss","satin","matte","metallic"].includes(t.paintFinish)?t.paintFinish:"stock",livery:Number.isInteger(t.livery)&&t.livery>=0&&t.livery<=3?t.livery:0,liveryColor:color(t.liveryColor)||"#eeeeee",tireBand:["stock","white","cream","red"].includes(t.tireBand)?t.tireBand:"stock",offroadTyre:(["stock","sport","winter","at","mt","extreme","bog","tractor"].includes(t.offroadTyre)?t.offroadTyre:t.mudTyres===true?"mt":"stock"),tirePressure:typeof t.tirePressure==="number"&&Number.isFinite(t.tirePressure)?Math.round(Math.max(.9,Math.min(3,t.tirePressure))*10)/10:2.2,mudTyres:["mt","extreme","bog","tractor"].includes((["stock","sport","winter","at","mt","extreme","bog","tractor"].includes(t.offroadTyre)?t.offroadTyre:t.mudTyres===true?"mt":"stock")),expeditionRack:["gelik","g63","x5","x6"].includes(vehicle)&&["empty","loaded"].includes(t.expeditionRack)?t.expeditionRack:"off",skidPlate:["gelik","g63","x5","x6"].includes(vehicle)&&t.skidPlate===true,mudFlaps:["gelik","g63","x5","x6"].includes(vehicle)&&t.mudFlaps===true,auxLightBar:["gelik","g63","x5","x6"].includes(vehicle)&&t.auxLightBar===true,auxLightOn:["gelik","g63","x5","x6"].includes(vehicle)&&t.auxLightBar===true&&t.auxLightOn===true,subwoofer:['off','trunk','rearSeat'].includes(t.subwoofer)?t.subwoofer:'off',subwooferModel:Number.isInteger(t.subwooferModel)&&t.subwooferModel>=1&&t.subwooferModel<=10?t.subwooferModel:1,audioBass:typeof t.audioBass==='number'&&Number.isFinite(t.audioBass)?Math.round(Math.max(-12,Math.min(12,t.audioBass))):0,audioTreble:typeof t.audioTreble==='number'&&Number.isFinite(t.audioTreble)?Math.round(Math.max(-12,Math.min(12,t.audioTreble))):0,windows:Array.isArray(t.windows)&&t.windows.length===4?t.windows.map(n=>Number.isFinite(n)?Math.round(Math.max(0,Math.min(1,n))*1000)/1000:0):[0,0,0,0],rimStyle:Number.isInteger(t.rimStyle)&&t.rimStyle>=0&&t.rimStyle<=10?t.rimStyle:0,festiveCabin:t.festiveCabin===true,festiveExterior:t.festiveExterior===true,vinyls:vinyls(t.vinyls),parts:Object.fromEntries(partKeys.map(k=>[k,(k!=='bullbar'||vehicle==='gelik')&&t.parts?.[k]===true]))};
+}
+function state(s,map){
+  if(!s||!cars.has(s.vehicle)||typeof s.walk!=='boolean')throw fail(400,'Некорректная машина');
+  const out={vehicle:s.vehicle,walk:s.walk,seatClient:s.seatClient===1?1:0};
+  if(s.towClient===1){out.towClient=1;if(s.towOptionsClient===1){out.towOptionsClient=1;if(s.towMultiClient===1)out.towMultiClient=1;}}
+  if(s.mudHistoryClient===1)out.mudHistoryClient=1;
+  const powerSpec=cleanPower(s.powerSpec);if(powerSpec)out.powerSpec=powerSpec;
+  for(const k of ['x','s','heading','px','ps','ph']){if(!Number.isFinite(s[k])||Math.abs(s[k])>1e7)throw fail(400,'Некорректная позиция');out[k]=Math.round(s[k]*1000)/1000;}
+  for(const [k,min,max] of [['speed',0,120],['angle',-10,10],['brake',0,1],['gear',-1,8],['lift',0,15],['delta',-1,1],['pitch',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['roll',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['ht',-.5,map==='mud'?2.8:2],['rpm',0,20000],['gas',0,1]]){if(s[k]!==undefined&&Number.isFinite(s[k]))out[k]=Math.max(min,Math.min(max,s[k]));}
+  if(map==='mud'&&s.needHelp===true&&(out.speed||0)<=4.5)out.needHelp=true;
+  // Sender-local monotonic sample time (performance.now milliseconds), not wall-clock.
+  if(Number.isFinite(s.sampleAt)&&s.sampleAt>=0&&s.sampleAt<=1e12)out.sampleAt=Math.round(s.sampleAt*10)/10;
+  out.signal=Number.isInteger(s.signal)&&s.signal>=0&&s.signal<=3?s.signal:0;out.signalOn=out.signal!==0&&s.signalOn===true;out.siren=s.vehicle==='octavia_dps'&&s.siren===true;
+  const clothes=s.wardrobe;
+  if(clothes&&typeof clothes==='object'&&!Array.isArray(clothes)){
+    const safe={};for(const k of ['jacket','shirt','belt','pants','boots'])if(typeof clothes[k]==='string'&&/^#[a-f0-9]{6}$/i.test(clothes[k]))safe[k]=clothes[k].toLowerCase();
+    if(Object.keys(safe).length)out.wardrobe=safe;
+  }
+  if(Number.isFinite(s.walkSpeed))out.walkSpeed=Math.max(0,Math.min(3.8,s.walkSpeed));
+  if(Number.isFinite(s.walkHeading))out.walkHeading=Math.atan2(Math.sin(s.walkHeading),Math.cos(s.walkHeading));
+  const fx=s.fx;
+  if(fx&&typeof fx==='object'&&!Array.isArray(fx)&&Array.isArray(fx.wheel)&&fx.wheel.length===4&&Array.isArray(fx.spray)&&fx.spray.length===2){
+    const bounded=(n,lo,hi)=>Number.isFinite(n)?Math.round(Math.max(lo,Math.min(hi,n))*1000)/1000:0;
+    out.fx={wheel:fx.wheel.map(n=>bounded(n,0,1)),spray:fx.spray.map(n=>bounded(n,0,1)),u:bounded(fx.u,-120,120),v:bounded(fx.v,-120,120),yaw:bounded(fx.yaw,-3,3)};
+    if(Number.isFinite(fx.mudDirt))out.fx.mudDirt=bounded(fx.mudDirt,0,1);
+    if(map==='mud'&&typeof fx.mudCoat==='string'&&fx.mudCoat.length===18&&/^[0-9a-f]{18}$/.test(fx.mudCoat))out.fx.mudCoat=fx.mudCoat;
+    const e=fx.impact;if(e&&Number.isInteger(e.seq)&&e.seq>=0&&e.seq<=4294967295&&Number.isFinite(e.speed)&&e.speed>=2.4)out.fx.impact={seq:e.seq,side:Math.sign(bounded(e.side,-1,1)),speed:bounded(e.speed,0,90),under:e.under===true};
+  }
+  const tune=tuning(s.tuning,s.vehicle);if(tune!==undefined)out.tuning=tune;
+  return out;
+}
+function memberNotice(room,p,kind,now=Date.now()){
+  // Only actual changes in membership create a notification. A reconnect
+  // with the same token does not announce a second join or a false departure.
+  const text=p.name+(kind==='join'?' присоединился к комнате':' вышел из комнаты');
+  room.chat.push({id:'sys-'+p.id+'-'+(++chatSequence),name:'Система',text,t:now,system:true,event:kind,playerId:p.id});
+  if(room.chat.length>MAX_CHAT_HISTORY)room.chat.splice(0,room.chat.length-MAX_CHAT_HISTORY);
+}
+function byId(room,id){for(const p of room.players.values())if(p.id===id)return p;}
+function seatExit(room,p,reason,now=Date.now()){
+  const host=byId(room,p.riding);
+  if(!p.riding)return;
+  p.seatExit={id:++sequence,reason,x:host?.state.x??p.state.px,s:host?.state.s??p.state.ps,heading:host?.state.heading??p.state.ph,t:now};
+  p.riding=null;p.ridingVehicle=null;
+}
+function clearSeats(room,now=Date.now()){
+  for(const p of room.players.values())if(p.riding){
+    const host=byId(room,p.riding);
+    if(!host||host.state.walk||host.riding||host.state.seatClient!==1||host.state.vehicle!==p.ridingVehicle||now-host.seen>8000||now-p.seen>8000||!p.state.walk)
+      seatExit(room,p,'Поездка завершена',now);
+  }
+}
+function seatCommand(room,p,command,now){
+  if(!command||typeof command.id!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(command.id))return undefined;
+  if(p.seatAck?.id===command.id)return p.seatAck;
+  const ack=(ok,message)=>p.seatAck={id:command.id,ok,message};
+  if(command.action==='leave'){
+    const host=byId(room,p.riding);
+    if(host&&Math.abs(host.state.speed||0)>.65)return ack(false,'Попроси водителя остановиться');
+    seatExit(room,p,'Ты вышел из машины',now);return ack(true,'Ты вышел из машины');
+  }
+  if(command.action==='eject'){
+    if(Math.abs(p.state.speed||0)>.65)return ack(false,'Сначала останови машину');
+    const rider=[...room.players.values()].find(q=>q.riding===p.id);
+    if(rider)seatExit(room,rider,'Водитель завершил поездку',now);
+    return ack(true,'Пассажир вышел');
+  }
+  if(command.action!=='board'||p.state.seatClient!==1||!p.state.walk||p.riding)return ack(false,'Сначала выйди из своей машины');
+  const host=byId(room,command.target);
+  if(!host||host===p||host.state.seatClient!==1||host.state.walk||host.riding||now-host.seen>3000)return ack(false,'Водитель недоступен');
+  if(Math.abs(host.state.speed||0)>.65||Math.abs(host.state.lift||0)>.13)return ack(false,'Машина должна стоять');
+  if(room.map==='mud'&&Math.abs(host.state.roll||0)>.78)return ack(false,'Машина перевёрнута');
+  if(Math.hypot(p.state.px-host.state.x,p.state.ps-host.state.s)>4.1)return ack(false,'Подойди ближе к машине');
+  if([...room.players.values()].some(q=>q.riding===host.id))return ack(false,'Пассажирское место занято');
+  p.riding=host.id;p.ridingVehicle=host.state.vehicle;p.seatExit=null;return ack(true,'Ты сел пассажиром');
+}
+// FIX138: session competitions; the relay owns the phase, readiness, finish
+// timing, checkpoints and score. Only bounded sampled movement is counted.
+const gameModes=new Set(['free','rally','race','drift','drag','sprint','timeattack','convoy','tandem','teamdrift','tournament','pursuit','tag','delivery','routeconvoy','power']);
+const driftModes=new Set(['drift','tandem','teamdrift']);
+const chaseModes=new Set(['pursuit','tag']);
+const teamModes=new Set(['tandem','teamdrift','delivery','routeconvoy']);
+const stockPower=Object.freeze({bmw:169,audi:397,e60:489,lada:83,vaz7:65,subaru:216,markii:220,sclass:289,honda:154,f90:581,chaser:265,f10:527,skyline:285,cls63:443,vaz2114:60,jzx100:273,jzx81:238,taycan:735,g63:486,octavia:180,octavia_dps:180,priora:141,granta:82,granta_painted:82,x5:326,x6:326,gelik:520});
+const POWER_CAP_HP=300, allowedMotors=Object.keys(stockPower).filter(k=>stockPower[k]<=POWER_CAP_HP);
+const tourStages=Object.freeze([{mode:'sprint',target:402,duration:120000},{mode:'drift',target:90,duration:90000},{mode:'race',target:1500,duration:300000}]);
+function cleanPower(o){
+  if(!o||typeof o!=='object'||Array.isArray(o)||!cars.has(o.motor)||!Number.isInteger(o.turbo)||o.turbo<0||o.turbo>2||['ecu','intake','exhaust'].some(k=>typeof o[k]!=='boolean'))return undefined;
+  return {motor:o.motor,turbo:o.turbo,ecu:o.ecu,intake:o.intake,exhaust:o.exhaust};
+}
+function allowedPower(st){const p=st?.powerSpec;return !!(p&&allowedMotors.includes(p.motor)&&p.turbo===0&&!p.ecu&&!p.intake&&!p.exhaust);}
+function effectiveMode(g){return g.mode==='tournament'?tourStages[g.stage-1]?.mode||'sprint':g.mode;}
+function effectiveRules(g){return g.mode==='tournament'?tourStages[g.stage-1]||tourStages[0]:gameRules[g.mode];}
+function timedMode(g){const m=effectiveMode(g);return driftModes.has(m)||chaseModes.has(m);}
+function gameActive(room){return [...room.game.entries.values()].filter(e=>e.active&&!e.left&&!e.disqualified);}
+function activeDriver(room,e,now){const p=byId(room,e.id);return p&&now-p.seen<1500&&gameCanReady(p)&&e.anchored?p:null;}
+function gameNear(room,e,p,now,predicate,radius){
+  return gameActive(room).some(o=>o!==e&&predicate(o)&&o.last&&now-o.last.t<1250&&activeDriver(room,o,now)&&Math.hypot(p.state.x-o.last.x,p.state.s-o.last.s)<=radius);
+}
+function setTarget(g,id,now){
+  g.targetId=id;g.targetSince=now;g.targetSwitchAt=now;
+  for(const e of g.entries.values()){e.catchHold=0;e.role=g.mode==='pursuit'?(e.id===id?'runner':'police'):(e.id===id?'target':'chaser');}
+}
+function setPairTeams(g){
+  for(const e of g.entries.values()){
+    const ordered=[...g.entries.values()];
+    if(g.mode==='tandem'){e.team=Math.floor(e.gridIndex/2)+1;e.pairId=ordered[e.gridIndex^1]?.id??null;e.role=e.gridIndex%2?'follow':'lead';}
+    else if(g.mode==='teamdrift'){e.team=Math.floor(e.gridIndex/2)+1;e.pairId=ordered[e.gridIndex^1]?.id??null;}
+  }
+}
+function gameTeamScores(g){
+  const totals=new Map();
+  for(const e of g.entries.values())if(e.team!=null)totals.set(e.team,(totals.get(e.team)||0)+Math.floor(e.score));
+  return [...totals].map(([team,score])=>({team,score})).sort((a,b)=>b.score-a.score||a.team-b.team);
+}
+function gameOrder(g,a,b){
+  const m=effectiveMode(g);
+  if(g.mode==='tournament'&&g.phase==='results')return (b.points||0)-(a.points||0)||(a.gridIndex??100)-(b.gridIndex??100);
+  if(g.mode==='pursuit'&&g.phase==='results'&&g.winnerId){if(a.id===g.winnerId)return -1;if(b.id===g.winnerId)return 1;}
+  if(a.disqualified!==b.disqualified)return a.disqualified?1:-1;
+  if(driftModes.has(m)||chaseModes.has(m))return b.score-a.score||a.id.localeCompare(b.id);
+  return a.finished===b.finished?(a.finished?(a.finishMs-b.finishMs||a.id.localeCompare(b.id)):(b.progress-a.progress||a.id.localeCompare(b.id))):(a.finished?-1:1);
+}
+const gameRules=Object.freeze({
+  rally:{target:3000,duration:480000,min:2,checkpoint:500},
+  race:{target:3000,duration:480000,min:2},
+  drift:{target:120,duration:120000,min:1},
+  drag:{target:402,duration:120000,min:2},
+  sprint:{target:1000,duration:240000,min:2},
+  timeattack:{target:2000,duration:420000,min:1},
+  convoy:{target:2000,duration:540000,min:2},
+  tandem:{target:120,duration:120000,min:2,paired:true},
+  teamdrift:{target:120,duration:120000,min:4,exact:4},
+  tournament:{target:402,duration:120000,min:2},
+  pursuit:{target:120,duration:120000,min:2},
+  tag:{target:120,duration:120000,min:2},
+  delivery:{target:1500,duration:600000,min:2,checkpoint:500},
+  routeconvoy:{target:2000,duration:540000,min:2,checkpoint:500},
+  power:{target:2000,duration:360000,min:2}
+});
+const GAME_START_S=100,GAME_GRID_SPACING=6.5,GAME_COUNTDOWN=3000,GAME_ROULETTE=3000,GAME_ACK_CACHE=64,GAME_MIN_ACTION_MS=100;
+// FIX143: choose once, on the relay, uniformly among actual ready competitors.
+// The first half of the 6s countdown is a shared reveal; the second half
+// is the normal 3s launch countdown. Ignore any client target/role fields.
+function beginChaseRoulette(g,eligible,now){
+  g.startAt=now+GAME_ROULETTE+GAME_COUNTDOWN;
+  g.endAt=g.startAt+gameRules[g.mode].duration;
+  setTarget(g,eligible[randomInt(eligible.length)].id,g.startAt);
+  // A new draw delays the start. Reset staging samples if the initial target
+  // departed, rather than crediting movement against the old start time.
+  for(const e of g.entries.values()){e.anchored=false;e.last=null;}
+}
+function createGame(mode){
+  if(mode==='free')return null;
+  const r=gameRules[mode];
+  return {mode,phase:'waiting',round:0,hostId:null,startAt:null,endAt:null,startS:GAME_START_S,target:r.target,entries:new Map(),ready:new Set(),stage:1,sharedCheckpoint:0,targetId:null,targetSince:null,targetSwitchAt:null,winnerId:null,winnerTeam:null,tandemSwapped:false};
+}
+function gameNotice(room,text,event,now){
+  // Same bounded system chat used for membership announcements, emitted once
+  // on each phase transition rather than once per packet.
+  room.chat.push({id:'sys-game-'+(++chatSequence),name:'Система',text,t:now,system:true,event});
+  if(room.chat.length>MAX_CHAT_HISTORY)room.chat.splice(0,room.chat.length-MAX_CHAT_HISTORY);
+}
+function gameRoster(room){return [...room.players.values()];}
+function gameHost(room){
+  const g=room.game;if(!g)return;
+  if(!gameRoster(room).some(p=>p.id===g.hostId))g.hostId=gameRoster(room)[0]?.id??null;
+}
+function gameCanReady(p,g){return !p.state.walk&&!p.riding&&(!g||g.mode!=='power'||allowedPower(p.state));}
+function gameMemberGone(room,p,now){
+
+  const g=room.game;if(!g)return;
+  g.ready.delete(p.id);
+  if(g.phase==='waiting'||g.phase==='results'){
+    if(g.phase==='waiting')g.entries.delete(p.id);
+  }else{
+    const e=g.entries.get(p.id);
+    if(e){e.left=true;e.active=false;e.ready=false;e.last=null;}
+  }
+  gameHost(room);gameTick(room,now);
+}
+function gameReset(room){
+  const g=room.game;
+  g.phase='waiting';g.startAt=null;g.endAt=null;g.entries.clear();g.ready.clear();g.stage=1;g.target=gameRules[g.mode].target;g.sharedCheckpoint=0;g.targetId=null;g.targetSince=null;g.targetSwitchAt=null;g.winnerId=null;g.winnerTeam=null;g.tandemSwapped=false;gameHost(room);
+}
+function gameEnd(room,now){
+  const g=room.game;
+  if(!g||g.phase==='results')return;
+  if(timedMode(g)){
+    for(const e of gameActive(room)){
+      e.progress=Math.min(g.target,Math.max(0,(Math.min(now,g.endAt)-g.startAt)/1000));
+      e.finished=true;e.finishMs=Math.round(e.progress*1000);
+    }
+  }
+  if(g.mode==='tournament'){
+    const sorted=gameActive(room).sort((a,b)=>gameOrder(g,a,b));
+    for(const [i,e] of sorted.entries()){
+      // Finishers (or valid timed scores) collect placement points. A
+      // non-finisher cannot outrank someone completing the timed sprint.
+      const eligible=e.finished&&(effectiveMode(g)!=='drift'||e.score>0);
+      const award=eligible?Math.max(1,10-i*2):0;
+      e.points=(e.points||0)+award;e.stageScores??=[];
+      e.stageScores[g.stage-1]={stage:g.stage,mode:effectiveMode(g),rank:i+1,points:award,score:Math.floor(e.score),finishMs:e.finishMs};
+    }
+    if(g.stage<tourStages.length&&sorted.length>=gameRules[g.mode].min){
+      g.stage++;g.round++;g.phase='countdown';g.startAt=now+GAME_COUNTDOWN;const r=effectiveRules(g);g.target=r.target;g.endAt=g.startAt+r.duration;
+      for(const [i,e] of sorted.entries()){
+        Object.assign(e,{gridIndex:i,progress:0,score:0,finishMs:null,finished:false,checkpoints:0,penaltyMs:0,credit:0,last:null,anchored:false,combo:0,lastImpact:null});
+      }
+      gameNotice(room,'Турнир: этап '+g.stage+' из '+tourStages.length+', старт через 3 секунды.','game_countdown',now);return;
+    }
+  }
+  if(g.mode==='pursuit'&&!g.winnerId&&gameActive(room).some(e=>e.id===g.targetId))g.winnerId=g.targetId;
+  if(g.mode==='teamdrift'||g.mode==='tandem'){
+    const totals=gameTeamScores(g);
+    if(totals.length&&totals[0].score>0&&(totals.length===1||totals[0].score>totals[1].score))g.winnerTeam=totals[0].team;
+  }
+  g.phase='results';
+  // P2P has no trusted global leaderboard; retain room results only.
+  gameNotice(room,'Раунд завершён. Открой таблицу результатов.','game_results',now);
+}
+function gameTick(room,now){
+  const g=room.game;if(!g)return;
+  gameHost(room);
+  if(g.phase==='waiting')for(const p of gameRoster(room))if(!gameCanReady(p,g))g.ready.delete(p.id);
+  if(g.phase==='countdown'){
+    const live=gameActive(room),rules=gameRules[g.mode],chase=chaseModes.has(g.mode);
+    // If a target leaves during the reveal, redraw from the remaining active
+    // competitors and repeat the same six seconds for every client. If the
+    // minimum is no longer met, cancel immediately. Don't redraw on launch.
+    if(chase&&live.length<rules.min){
+      gameReset(room);gameNotice(room,'Старт отменён: не хватает участников.','game_cancelled',now);return;
+    }
+    if(chase&&!live.some(e=>e.id===g.targetId)){
+      beginChaseRoulette(g,live,now);
+      gameNotice(room,'Цель вышла из комнаты. Повторный выбор цели!','game_countdown',now);
+    }
+    if(now>=g.startAt){
+      if(live.length<rules.min||(rules.exact&&live.length!==rules.exact)||(rules.paired&&live.length%2)){
+        gameReset(room);gameNotice(room,'Старт отменён: не хватает участников или пары.','game_cancelled',now);return;
+      }
+      g.phase='running';gameNotice(room,'Старт!','game_start',now);
+    }
+  }
+  if(g.phase==='running'){
+    const active=gameActive(room),m=effectiveMode(g);
+    if(m==='tandem'&&!g.tandemSwapped&&now-g.startAt>=60000){
+      g.tandemSwapped=true;for(const e of active){e.role=e.role==='lead'?'follow':'lead';e.combo=0;}
+      gameNotice(room,'Парный дрифт: ведущий и ведомый меняются ролями!','game_tandem_swap',now);
+    }
+    if(chaseModes.has(m)&&!active.some(e=>e.id===g.targetId)){
+      if(m==='pursuit'){gameEnd(room,now);return;}
+      if(active.length>=2)setTarget(g,active[0].id,now);
+    }
+    if(timedMode(g)){
+      for(const e of active)e.progress=Math.min(g.target,Math.max(0,(now-g.startAt)/1000));
+      if(!active.length||now>=g.endAt||(m!=='drift'&&active.length<2))gameEnd(room,now);
+    }else if(!active.length||active.every(e=>e.finished)||now>=g.endAt||(['convoy','delivery','routeconvoy','tournament'].includes(g.mode)&&active.length<2)){
+      gameEnd(room,now);
+    }
+  }
+}
+function gameCommand(room,p,cmd,now){
+  if(cmd===undefined||cmd===null)return undefined;
+  if(typeof cmd!=='object'||Array.isArray(cmd)||typeof cmd.id!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(cmd.id))return {id:'',ok:false,message:'Некорректная команда'};
+  p.gameAcks??=new Map();
+  const prior=p.gameAcks.get(cmd.id);if(prior)return prior;
+  const ack=(ok,message)=>{
+    const a={id:cmd.id,ok,message};p.gameAcks.set(cmd.id,a);
+    while(p.gameAcks.size>GAME_ACK_CACHE)p.gameAcks.delete(p.gameAcks.keys().next().value);
+    return a;
+  };
+  if(now-(p.lastGameAction??-Infinity)<GAME_MIN_ACTION_MS)return ack(false,'Подожди немного');
+  p.lastGameAction=now;
+  const g=room.game;
+  if(!g)return ack(false,'Это свободная поездка');
+  gameTick(room,now);
+  if(cmd.action==='ready'||cmd.action==='unready'){
+    if(g.phase!=='waiting')return ack(false,'Раунд уже начался');
+    if(cmd.action==='unready'){g.ready.delete(p.id);return ack(true,'Готовность отменена');}
+    if(!gameCanReady(p,g))return ack(false,g.mode==='power'&&!allowedPower(p.state)?'Нужен двигатель до 300 л.с. без улучшений мощности':'Сначала сядь за руль своей машины');
+    g.ready.add(p.id);return ack(true,'Ты готов');
+  }
+  if(p.id!==g.hostId)return ack(false,'Только хозяин комнаты может управлять раундом');
+  if(cmd.action==='reset'){
+    if(g.phase!=='results'&&g.phase!=='countdown')return ack(false,'Сброс доступен после завершения или до старта');
+    gameReset(room);return ack(true,'Новый раунд готов к настройке');
+  }
+  if(cmd.action!=='start')return ack(false,'Неизвестная команда');
+  if(g.phase!=='waiting')return ack(false,'Раунд уже начался');
+  const ready=gameRoster(room).filter(q=>g.ready.has(q.id)&&gameCanReady(q,g));
+  const min=gameRules[g.mode].min;
+  if(ready.length<min)return ack(false,min===1?'Нужен хотя бы один готовый участник':min===4?'Нужно четыре готовых участника':'Нужно хотя бы два готовых участника');
+  if(gameRules[g.mode].exact&&ready.length!==gameRules[g.mode].exact)return ack(false,'В этом режиме готовых участников должно быть ровно четыре');
+  if(gameRules[g.mode].paired&&ready.length%2)return ack(false,'Каждому участнику нужна пара: число готовых игроков должно быть чётным');
+  // Positions are sent to participants in the countdown snapshot; wait for
+  // a valid near-line sample before crediting movement.
+  g.round++;g.stage=1;g.phase='countdown';g.startAt=now+GAME_COUNTDOWN;g.endAt=g.startAt+gameRules[g.mode].duration;g.target=gameRules[g.mode].target;g.sharedCheckpoint=0;g.winnerId=null;g.winnerTeam=null;g.tandemSwapped=false;g.entries.clear();
+  for(const [gridIndex,q] of ready.entries())g.entries.set(q.id,{id:q.id,name:q.name,gridIndex,ready:true,active:true,left:false,progress:0,score:0,finishMs:null,finished:false,checkpoints:0,penaltyMs:0,credit:0,last:null,anchored:false,combo:0,lastImpact:null,points:0,stageScores:[],team:null,pairId:null,role:'',catchHold:0,stopHold:0,disqualified:false,reason:'',powerVehicle:g.mode==='power'?q.state.vehicle:null,powerMotor:g.mode==='power'?q.state.powerSpec.motor:null});
+  if(g.mode==='tandem'||g.mode==='teamdrift')setPairTeams(g);
+  if(chaseModes.has(g.mode)){
+    beginChaseRoulette(g,ready,now);
+    gameNotice(room,'Раунд '+g.round+': выбираем цель, затем старт через 3 секунды!','game_countdown',now);
+    return ack(true,'Приготовься! Выбираем цель');
+  }
+  gameNotice(room,'Раунд '+g.round+': приготовьтесь, старт через 3 секунды!','game_countdown',now);
+  return ack(true,'Приготовься! Старт через 3 секунды');
+}
+function gameSample(room,p,now){
+  const g=room.game;if(!g)return;
+  const e=g.entries.get(p.id);if(!e||!e.active||e.left||e.finished||e.disqualified)return;
+  const st=p.state,m=effectiveMode(g);
+  if(g.mode==='power'&&(!allowedPower(st)||st.vehicle!==e.powerVehicle||st.powerSpec.motor!==e.powerMotor)){
+    if(g.phase==='running'||g.phase==='countdown'){
+      e.disqualified=true;e.reason='Смена машины или двигателя, либо превышение лимита мощности';e.active=false;e.last=null;
+      gameNotice(room,p.name+': нарушены условия гонки по мощности.','game_disqualified',now);
+    }
+    return;
+  }
+  if(!Number.isFinite(st.speed)||!gameCanReady(p)){
+    // Being on foot or a passenger cannot earn points or bridge a movement gap.
+    e.last=null;e.combo=0;return;
+  }
+  e.name=p.name;
+  const here={x:st.x,s:st.s,t:now,speed:Math.max(0,Math.min(120,st.speed)),heading:st.heading};
+  const gridS=g.startS-Math.floor(e.gridIndex/2)*GAME_GRID_SPACING;
+  const nearStart=Math.abs(here.s-gridS)<=10; // map-dependent road center X may be far from zero
+  if(g.phase==='countdown'){
+    if(nearStart&&here.speed<=1.0){e.anchored=true;e.last={...here,t:g.startAt};}
+    else{e.anchored=false;e.last=null;}
+    return;
+  }
+  if(g.phase!=='running'||now>g.endAt)return;
+  if(!e.anchored){
+    if(nearStart){e.anchored=true;e.last=here;}
+    return;
+  }
+  const last=e.last;e.last=here;if(!last)return;
+  // A movement update may straddle the countdown deadline; never award
+  // the pre-start portion of this sample. First update can be slightly late.
+  const fullDt=(now-last.t)/1000;
+  const dt=Math.max(0,Math.min(fullDt,(now-g.startAt)/1000));
+  const dx=here.x-last.x,ds=here.s-last.s,d=Math.hypot(dx,ds);
+  const maxSpeed=Math.min(120,Math.max(here.speed,last.speed)+12);
+  if(!Number.isFinite(dt)||dt<=0||fullDt>1.5||d>maxSpeed*fullDt+.20){
+    // No score for warp or gaps; backwards relocation also cannot preserve a
+    // virtual lead beyond the car's actual route position.
+    e.combo=0;
+    if(!timedMode(g)){e.credit=Math.min(e.credit,Math.max(0,here.s-g.startS));e.progress=e.score=e.credit;}
+    e.catchHold=0;e.stopHold=0;
+    return;
+  }
+  const share=dt/fullDt;
+  if(driftModes.has(m)){
+    const along=(ds*Math.cos(here.heading)+dx*Math.sin(here.heading))/fullDt;
+    const lateral=(dx*Math.cos(here.heading)-ds*Math.sin(here.heading))/fullDt;
+    const angle=Math.atan2(Math.abs(lateral),Math.max(.01,Math.abs(along)));
+    const realSpeed=d/fullDt;
+    const drift=along>2.0&&realSpeed>=5&&realSpeed<=80&&Math.abs(lateral)>=1.0&&angle>=.15&&angle<=1.30;
+    e.driftAt=drift?now:-Infinity;
+    const pairRequired=m==='tandem'||m==='teamdrift';
+    const inPair=!pairRequired||gameNear(room,e,p,now,o=>o.id===e.pairId&&now-(o.driftAt??-Infinity)<600,20);
+    if(drift&&inPair){
+      e.combo=Math.min(5,e.combo+dt);
+      // Observed road-frame displacement and heading drive the score; no
+      // client-provided "points" or drift angle counters are trusted.
+      const mate=g.entries.get(e.pairId),gap=m==='tandem'&&mate?.last?Math.hypot(here.x-mate.last.x,here.s-mate.last.s):Infinity;
+      const bonus=m==='tandem'&&e.role==='follow'&&gap>=3&&gap<=12?1.18:1;
+      e.score=Math.min(500000,e.score+Math.min(250,realSpeed*angle*3.4)*dt*(1+e.combo*.30)*bonus);
+    }else e.combo=0;
+    return;
+  }
+  if(chaseModes.has(m)){
+    const target=g.entries.get(g.targetId),targetDriver=target&&activeDriver(room,target,now);
+    if(e.id===g.targetId){
+      if(d/fullDt>=3)e.score=Math.min(500000,e.score+dt*(m==='pursuit'?2:1));
+      return;
+    }
+    const grace=m==='pursuit'?8000:3000;
+    const fresh=targetDriver&&target.last&&now-target.last.t<1100;
+    const gap=fresh?Math.hypot(here.x-target.last.x,here.s-target.last.s):Infinity;
+    if(gap<=7&&now-g.targetSwitchAt>=grace){
+      e.catchHold+=dt;
+      if(e.catchHold>=1.15){
+        if(m==='pursuit'){e.score+=300;g.winnerId=e.id;gameEnd(room,now);}
+        else{e.score+=8;setTarget(g,e.id,now);gameNotice(room,e.name+' — новая цель!','game_tag',now);}
+      }
+    }else e.catchHold=0;
+    return;
+  }
+  let advance=ds*share;
+  if(m==='convoy'&&advance>0){
+    // Earn distance only while travelling in close formation with another
+    // active driver; a disconnected spectator cannot substitute for a teammate.
+    const close=gameRoster(room).some(q=>{
+      const other=g.entries.get(q.id);
+      return q!==p&&other?.active&&!other.left&&gameCanReady(q)&&now-q.seen<1500&&Math.hypot(st.x-q.state.x,st.s-q.state.s)<=55;
+    });
+    if(!close)advance=0;
+  }
+  if(m==='routeconvoy'&&advance>0){
+    const peers=gameActive(room).filter(o=>o!==e);
+    const linked=peers.length>0&&peers.every(o=>activeDriver(room,o,now)&&o.last&&now-o.last.t<1250&&Math.hypot(here.x-o.last.x,here.s-o.last.s)<=80);
+    if(!linked)advance=0;
+  }
+  const old=e.credit;
+  e.credit=Math.max(0,Math.min(g.target,old+advance,Math.max(0,here.s-g.startS)));
+  e.progress=e.credit;e.score=e.progress;
+  const r=effectiveRules(g);
+  if(m==='delivery'){
+    const index=g.sharedCheckpoint,stopS=g.startS+(index+1)*r.checkpoint;
+    const eligible=index<Math.floor(g.target/r.checkpoint)&&e.checkpoints===index&&Math.abs(here.s-stopS)<=12&&e.credit>=stopS-g.startS-12&&here.speed<=1&&d/fullDt<=1.5;
+    e.stopHold=eligible?Math.min(1.2,e.stopHold+dt):0;
+    if(eligible&&e.stopHold>=1){e.checkpoints=index+1;e.stopHold=0;}
+    const active=gameActive(room);
+    if(active.length>=2&&active.every(o=>o.checkpoints>index)){
+      g.sharedCheckpoint=index+1;gameNotice(room,'Доставка: общая остановка '+g.sharedCheckpoint+' из 3 выполнена.','game_checkpoint',now);
+      if(g.sharedCheckpoint===3){for(const o of active){o.finished=true;o.progress=g.target;o.score=g.target;o.finishMs=Math.round(now-g.startAt);}gameEnd(room,now);}
+    }
+    return;
+  }
+  if(r.checkpoint)e.checkpoints=Math.min(Math.floor(g.target/r.checkpoint),Math.max(e.checkpoints,Math.floor(e.progress/r.checkpoint)));
+  if(g.mode==='rally'&&st.fx?.impact&&st.fx.impact.seq!==e.lastImpact){
+    e.lastImpact=st.fx.impact.seq;
+    if(st.fx.impact.speed>=4)e.penaltyMs=Math.min(30000,e.penaltyMs+1000);
+  }
+  if(m==='routeconvoy'){
+    const active=gameActive(room);g.sharedCheckpoint=Math.min(...active.map(o=>o.checkpoints));
+    if(active.length>=2&&g.sharedCheckpoint===Math.floor(g.target/r.checkpoint)){
+      for(const o of active){o.finished=true;o.progress=g.target;o.score=g.target;o.finishMs=Math.round(now-g.startAt);}gameEnd(room,now);
+    }
+    return;
+  }
+  if(e.credit>=g.target&&here.s>=g.startS+g.target){
+    const portion=advance>0?Math.max(0,Math.min(1,(g.target-old)/advance)):1;
+    e.finished=true;e.progress=g.target;e.score=g.target;
+    e.finishMs=Math.max(0,Math.round(now-g.startAt-dt*1000*(1-portion)+e.penaltyMs));
+  }
+}
+function gameSnapshot(room,now){
+  const g=room.game;if(!g)return null;
+  gameTick(room,now);
+  const live=gameRoster(room);
+  const ids=new Set(live.map(p=>p.id));
+  const rows=live.map(p=>{
+    const e=g.entries.get(p.id);
+    return e?{id:p.id,name:p.name,ready:e.ready,active:e.active,left:e.left,gridIndex:e.gridIndex,progress:Math.round(e.progress*10)/10,score:Math.floor(e.score),finished:e.finished,finishMs:e.finishMs,checkpoints:e.checkpoints,penaltyMs:e.penaltyMs}:{id:p.id,name:p.name,ready:g.phase==='waiting'&&g.ready.has(p.id),active:false,left:false,progress:0,score:0,finished:false,finishMs:null,checkpoints:0,penaltyMs:0};
+  });
+  // Keep the result of a participant who left, but keep the packet bounded.
+  for(const e of g.entries.values())if(!ids.has(e.id))rows.push({id:e.id,name:e.name,ready:false,active:false,left:true,gridIndex:e.gridIndex,progress:Math.round(e.progress*10)/10,score:Math.floor(e.score),finished:e.finished,finishMs:e.finishMs,checkpoints:e.checkpoints,penaltyMs:e.penaltyMs});
+  const participants=rows.slice(0,40).map(row=>{
+    const e=g.entries.get(row.id);if(!e)return {...row,team:null,role:'',pairId:null,points:0,disqualified:false,reason:''};
+    return {...row,team:e.team??null,role:e.role||'',pairId:e.pairId??null,points:e.points||0,stageScores:e.stageScores||[],disqualified:!!e.disqualified,reason:e.reason||''};
+  });
+  if(g.phase==='running'||g.phase==='results')participants.sort((a,b)=>gameOrder(g,a,b));
+  return {mode:g.mode,phase:g.phase,round:g.round,hostId:g.hostId,startAt:g.startAt,endAt:g.endAt,startS:g.startS,target:g.target,participants,minReady:gameRules[g.mode].min,stage:g.stage,stages:g.mode==='tournament'?tourStages.length:1,stageType:effectiveMode(g),targetId:g.targetId,rouletteStartedAt:g.phase==='countdown'&&chaseModes.has(g.mode)?g.startAt-GAME_COUNTDOWN-GAME_ROULETTE:null,rouletteUntil:g.phase==='countdown'&&chaseModes.has(g.mode)?g.startAt-GAME_COUNTDOWN:null,winnerId:g.winnerId,winnerTeam:g.winnerTeam,teamScores:gameTeamScores(g),sharedCheckpoint:g.sharedCheckpoint,routeStops:['delivery','routeconvoy'].includes(g.mode)?Array.from({length:Math.floor(g.target/500)},(_,i)=>g.startS+(i+1)*500):[], ...(g.mode==='power'?{powerCapHp:POWER_CAP_HP,allowedMotors}:{})};
+}
+function processChat(room,p,chat,now){
+  if(chat===undefined||chat===null)return undefined;
+  if(typeof chat!=='object'||typeof chat.id!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(chat.id))return {id:'',status:'invalid'};
+  const id=chat.id,prior=p.chatAcks.get(id);if(prior)return prior;
+  const ack=(status)=>{const a={id,status};p.chatAcks.set(id,a);if(p.chatAcks.size>CHAT_ACK_CACHE)p.chatAcks.delete(p.chatAcks.keys().next().value);return a;};
+  if(typeof chat.text!=='string')return ack('invalid');
+  const text=chat.text.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
+  if(!text||[...text].length>200)return ack('invalid');
+  p.chatTimes=p.chatTimes.filter(t=>now-t<CHAT_WINDOW_MS);
+  if((p.chatTimes.length&&now-p.chatTimes.at(-1)<CHAT_MIN_INTERVAL)||p.chatTimes.length>=CHAT_MAX_WINDOW)return ack('rate_limited');
+  p.chatTimes.push(now);
+  room.chat.push({id:`${p.id}-${++chatSequence}`,name:p.name,text,t:now,playerId:p.id});
+  if(room.chat.length>MAX_CHAT_HISTORY)room.chat.splice(0,room.chat.length-MAX_CHAT_HISTORY);
+  return ack('ok');
+}
+// An optional 256-bit join capability lets a client retry its initial sync
+// after a lost response. It is room-scoped, never listed or returned to peers.
+// Legacy clients can keep using only the server-generated token.
+
+const TOW_REQ_TTL=16000,TOW_MAX_START=10,TOW_MAX_DIST=18,TOW_MAX_SPEED=8.5;
+const TOW_RATED=Object.freeze({light:{capacity:.60,stretch:2.1},medium:{capacity:.80,stretch:3.1},heavy:{capacity:1,stretch:4.5}});
+function towOptions(o){
+  if(!o||typeof o!=='object'||Array.isArray(o))return null;
+  if(![0,1,-1].includes(o.end)||![0,6,8,10].includes(o.length)||!Object.hasOwn(TOW_RATED,o.strength))return null;
+  return {end:o.end,length:o.length,strength:o.strength};
+}
+function towFacing(u,v){return Math.sin(u.state.heading)*(v.state.x-u.state.x)+Math.cos(u.state.heading)*(v.state.s-u.state.s);}
+function towEnd(u,v,pick){const d=towDistance(u,v),face=towFacing(u,v);return pick&&face*pick<-.22*d?0:pick||(face>=0?1:-1);}
+function towReady(p,now,timeout=2500){return !!p&&p.state.towClient===1&&!p.state.walk&&!p.riding&&now-p.seen<timeout&&now-p.t<timeout&&Math.abs(p.state.lift||0)<.24;}
+function towDistance(a,b){return Math.hypot(a.state.x-b.state.x,a.state.s-b.state.s)}
+function towStopped(a){return Math.abs(a.state.speed||0)<1.55}
+function towBusy(room,id){return (room.towLinks||[]).some(l=>l.a===id||l.b===id)}
+function towMulti(p){return p?.state?.towClient===1&&p.state.towOptionsClient===1&&p.state.towMultiClient===1;}
+function towDegree(room,id){return (room.towLinks||[]).reduce((n,l)=>n+(l.a===id||l.b===id?1:0),0);}
+function towCanLink(room,a,b){
+  if(!a||!b||a===b)return false;
+  const ad=towDegree(room,a.id),bd=towDegree(room,b.id);if(!ad&&!bd)return true;
+  if(!towMulti(a)||!towMulti(b)||ad>=2||bd>=2)return false;
+  // Bounded graph (room capacity <=20). Only new capable components can
+  // grow; no duplicate link, cycles, or link into a legacy participant.
+  const walk=(start,target)=>{const stack=[start],seen=new Set();while(stack.length){const id=stack.pop();if(seen.has(id))continue;seen.add(id);if(id===target||!towMulti(byId(room,id)))return false;for(const l of room.towLinks){if(l.a===id)stack.push(l.b);else if(l.b===id)stack.push(l.a);}}return true;};
+  return walk(a.id,b.id)&&walk(b.id,a.id);
+}
+function towClear(room,now){
+  if(!room.towLinks)room.towLinks=[];
+  if(!room.towRequests)room.towRequests=[];
+  const valid=room.map==='mud'&&room.gameMode==='free';
+  if(!room.towLinks.length&&!room.towRequests.length)return;
+  // Drop invalid connections first, then test pending requests against the
+  // current membership. Empty/non-mud rooms allocate no per-sample arrays.
+  if(!valid){room.towLinks.length=room.towRequests.length=0;return;}
+  if(room.towLinks.length)room.towLinks=room.towLinks.filter(l=>{
+    const a=byId(room,l.a),b=byId(room,l.b);
+    if(!towReady(a,now,8000)||!towReady(b,now,8000)||a.state.vehicle!==l.av||b.state.vehicle!==l.bv||(l.multi&&(!towMulti(a)||!towMulti(b))))return false;
+    const d=towDistance(a,b),limit=Math.min(TOW_MAX_DIST,l.rest+(Number.isFinite(l.breakStretch)?l.breakStretch:7.5));
+    if(Number.isFinite(l.breakStretch)&&d>limit){const event={id:++sequence,at:now};a.towBreak=event;b.towBreak=event;return false;}
+    return d<=limit&&Math.abs(a.state.speed||0)<TOW_MAX_SPEED&&Math.abs(b.state.speed||0)<TOW_MAX_SPEED;
+  });
+  if(room.towRequests.length)room.towRequests=room.towRequests.filter(r=>{
+    const a=byId(room,r.a),b=byId(room,r.b);
+    return r.expires>now&&towReady(a,now)&&towReady(b,now)&&towDistance(a,b)<=TOW_MAX_START+1&&towCanLink(room,a,b);
+  });
+}
+function towCommand(room,p,command,now){
+  if(!command||typeof command.id!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(command.id))return undefined;
+  if(!p.towAcks)p.towAcks=new Map();
+  if(p.towAcks.has(command.id))return p.towAcks.get(command.id);
+  const ack=(ok,message)=>{const a={id:command.id,ok,message};p.towAcks.set(command.id,a);if(p.towAcks.size>24)p.towAcks.delete(p.towAcks.keys().next().value);return a;};
+  if(command.action==='detach'){
+    const target=towMulti(p)&&typeof command.target==='string'?command.target:null;
+    const mine=l=>(l.a===p.id||l.b===p.id)&&(!target||l.a===target||l.b===target);
+    if(target&&!room.towLinks.some(mine)&&!room.towRequests.some(mine))return ack(false,'Трос не найден');
+    room.towLinks=room.towLinks.filter(l=>!mine(l));room.towRequests=room.towRequests.filter(r=>!mine(r));
+    return ack(true,'Трос отсоединён');
+  }
+  if(command.action==='decline'){
+    room.towRequests=room.towRequests.filter(r=>!(r.b===p.id&&r.a===command.target));
+    return ack(true,'Запрос отклонён');
+  }
+  if(room.map!=='mud'||room.gameMode!=='free'||!towReady(p,now))return ack(false,'Трос доступен в свободной поездке на бездорожье');
+  if(now-(p.towAt||0)<500)return ack(false,'Подожди немного');
+  p.towAt=now;
+  const target=byId(room,command.target);
+  if(!target||target===p||!towReady(target,now)||!towCanLink(room,p,target))return ack(false,'Водитель недоступен или достигнут предел тросов');
+  const d=towDistance(p,target);
+  if(d<3.8||d>TOW_MAX_START||!towStopped(p)||!towStopped(target))return ack(false,'Остановите обе машины на расстоянии 4–10 м');
+  if(command.action==='request'){
+    if(room.towRequests.some(r=>r.a===p.id||r.b===target.id||r.b===p.id||r.a===target.id))return ack(false,'Запрос уже ожидает ответа');
+    const opted=p.state.towOptionsClient===1&&target.state.towOptionsClient===1;
+    const options=opted?towOptions(command.options):null;
+    if(opted&&command.options&&!options)return ack(false,'Неверные параметры троса');
+    if(options&&((options.length>0&&options.length<d+.15)||!towEnd(p,target,options.end)))return ack(false,'Выберите ближайшую точку крепления и достаточную длину');
+    room.towRequests.push({a:p.id,b:target.id,expires:now+TOW_REQ_TTL,...(options?{options}:{})});
+    return ack(true,'Запрос на трос отправлен');
+  }
+  if(command.action!=='accept')return ack(false,'Неизвестная команда');
+  const req=room.towRequests.find(r=>r.b===p.id&&r.a===target.id&&r.expires>now);
+  if(!req)return ack(false,'Запрос уже истёк');
+  // Choose facing attachment ends at the instant both players consent.
+  // Rest length is measured centre-to-centre; endpoint geometry is client-side.
+  const opts=req.options&&p.state.towOptionsClient===1&&target.state.towOptionsClient===1?req.options:null;
+  const accepted=opts?towOptions(command.options):null;
+  if(opts&&command.options&&!accepted)return ack(false,'Неверные параметры крепления');
+  const ae=towEnd(target,p,opts?.end||0),be=towEnd(p,target,accepted?.end||0);
+  if(!ae||!be)return ack(false,'Выберите ближнюю точку крепления');
+  if(opts?.length&&opts.length<d+.15)return ack(false,'Расстояние изменилось: сблизьте машины');
+  const rest=Math.min(10.5,Math.max(5.5,d+.4,opts?.length||0));
+  const spec=opts?TOW_RATED[opts.strength]:null;
+  room.towLinks.push({a:target.id,b:p.id,av:target.state.vehicle,bv:p.state.vehicle,ae,be,rest,...(towMulti(p)&&towMulti(target)?{multi:true}:{}),...(spec?{strength:opts.strength,capacity:spec.capacity,breakStretch:spec.stretch}:{})});
+  room.towRequests=room.towRequests.filter(r=>![p.id,target.id].includes(r.a)&&![p.id,target.id].includes(r.b));
+  return ack(true,'Трос подключён · тяни плавно');
+}
+function towView(room,p,ack){
+  if(room.map!=='mud'||room.gameMode!=='free'||p.state.towClient!==1)return {};
+  return {towProtocol:1,...(p.state.towOptionsClient===1?{towOptionsProtocol:1,...(towMulti(p)?{towMultiProtocol:1}:{}),...(p.towBreak&&Date.now()-p.towBreak.at<5000?{towBreak:{id:p.towBreak.id}}:{})}:{}),towLinks:[...room.towLinks.filter(l=>l.a===p.id||l.b===p.id),...room.towLinks.filter(l=>l.a!==p.id&&l.b!==p.id)],towRequests:room.towRequests.filter(r=>r.a===p.id||r.b===p.id).map(r=>({...r,name:byId(room,r.a===p.id?r.b:r.a)?.name||'Игрок'})),...(ack?{towAck:ack}:{})};
+}
+const MUD_HISTORY_LIMIT=32768,MUD_HISTORY_BATCH=48,MUD_HISTORY_SAMPLE_MS=160;
+function mudHist(room){
+  if(room.map!=='mud')return null;
+  if(!room.mudHistory)room.mudHistory={next:1,first:1,ring:[]};
+  return room.mudHistory;
+}
+function mudMount(room,data){
+  if(room.map!=='mud'||data.state?.mudHistoryClient!==1)return null;
+  return typeof data.mudHistorySession==='string'&&/^[a-zA-Z0-9_-]{12,64}$/.test(data.mudHistorySession)?data.mudHistorySession:'legacy';
+}
+function mudHistStart(room,p,data){
+  const session=mudMount(room,data);if(!session)return;
+  const h=mudHist(room);
+  // A delayed HTTP request from a superseded page may reach us after a
+  // WebSocket or remount. Do not let it rewind the active history cutoff.
+  if(session!=='legacy'&&p.mudRetiredMounts?.has(session))throw fail(401,'Устаревший сеанс комнаты');
+  // A page reload may retain the relay token. A fresh mount can replay the
+  // room again; retransmitting cursor zero with the same mount cannot move its
+  // cutoff forward into the active interpolation window.
+  if(p.mudHistorySession!==session||p.mudHistoryCutoff===undefined){
+    const old=p.mudHistorySession;
+    if(old&&old!=='legacy'&&old!==session){
+      const retired=p.mudRetiredMounts||(p.mudRetiredMounts=new Set());
+      retired.add(old);
+      while(retired.size>8)retired.delete(retired.values().next().value);
+    }
+    p.mudHistorySession=session;
+    p.mudHistoryCutoff=h.next-1;
+  }
+}
+function mudHistRecord(room,p,now){
+  if(room.map!=='mud')return;
+  const st=p.state,h=mudHist(room);
+  if(st.walk||p.riding||Math.abs(st.lift||0)>.12||Math.abs(st.roll||0)>.88||st.s< -120||st.s>200000||Math.abs(st.x)>100000){
+    p.mudHistoryLast=null;return;
+  }
+  const last=p.mudHistoryLast;
+  if(last&&now-last.t<MUD_HISTORY_SAMPLE_MS)return;
+  // Sanitized existing online tuning, bounded even if an old state omitted it.
+  const offset=v=>Number.isFinite(v)?Math.round(Math.max(-4,Math.min(10,v))*10)/10:0;
+  const frontOffset=offset(st.tuning?.frontOffset),rearOffset=offset(st.tuning?.rearOffset);
+  const speed=Math.max(0,Math.min(120,Number(st.speed)||0)),gas=Number(st.gas)||0;
+  const heading=Math.atan2(Math.sin(st.heading),Math.cos(st.heading)),spin=(st.fx?.wheel||[0,0,0,0]);
+  const dt=last?now-last.t:0,d=last?Math.hypot(st.x-last.x,st.s-last.s):Infinity;
+  const turn=last?Math.abs(Math.atan2(Math.sin(heading-last.heading),Math.cos(heading-last.heading))):Infinity;
+  // The only self-origin tag is a public sequence at mount start, not a
+  // token or session secret. Different pages on the same player ID cannot
+  // accidentally skip one another's tracks.
+  const ownerStart=p.mudAcceptedMount&&p.mudAcceptedMount!=='legacy'&&p.mudAcceptedMount===p.mudHistorySession&&Number.isSafeInteger(p.mudHistoryCutoff)?p.mudHistoryCutoff+1:0;
+  const reset=!last||last.vehicle!==st.vehicle||(last.frontOffset??0)!==frontOffset||(last.rearOffset??0)!==rearOffset||(last.ownerStart??0)!==ownerStart||d>Math.max(3,speed*Math.min(1,dt*.001)*1.8+2);
+  const digging=gas>.22&&speed<12&&Math.max(...spin)>.035;
+  if(!reset&&d<.085&&turn<.035&&!digging)return;
+  const seq=h.next++,r=n=>Math.round(n*1000)/1000;
+  const event=[seq,p.id,st.vehicle,st.x,st.s,r(heading),now,r(gas),r(speed),...spin.map(r),reset||dt>1200,frontOffset,rearOffset,ownerStart];
+  if(seq-h.first>=MUD_HISTORY_LIMIT){h.ring[(h.first-1)%MUD_HISTORY_LIMIT]=undefined;h.first++;}
+  h.ring[(seq-1)%MUD_HISTORY_LIMIT]=event;
+  p.mudHistoryLast={t:now,vehicle:st.vehicle,x:st.x,s:st.s,heading,frontOffset,rearOffset,ownerStart};
+}
+function mudHistView(room,p,data){
+  if(room.map!=='mud'||data.state?.mudHistoryClient!==1||p.mudHistoryCutoff===undefined)return {};
+  // Old protocol: finite pre-join snapshot and exactly the old 14/16
+  // fields. New opt-in: bounded continuous sequence stream.
+  const stream=data.mudHistoryStream===1&&mudMount(room,data)!=='legacy';
+  const h=mudHist(room),latest=h.next-1,cut=stream?latest:Math.min(p.mudHistoryCutoff,latest),first=room.mudHistoryKeep===false?Math.max(h.first,p.mudHistoryCutoff+1):h.first;
+  const requested=Number.isSafeInteger(data.mudHistoryCursor)?Math.max(0,Math.min(cut,data.mudHistoryCursor)):0;
+  let cursor=Math.max(requested,Math.min(cut,first-1)),events=[];
+  const truncated=requested<first-1&&requested<cut;
+  for(let seq=cursor+1;seq<=cut&&events.length<(stream?96:MUD_HISTORY_BATCH);seq++){
+    const event=h.ring[(seq-1)%MUD_HISTORY_LIMIT];
+    if(event?.[0]===seq)events.push(stream?event:event.slice(0,data.mudHistoryOffsets===1?16:14));
+    cursor=seq;
+  }
+  return {mudHistory:{epoch:room.trafficEpoch,cursor,events,done:cursor>=cut,truncated,...(stream?{stream:1,first,latest,localStart:p.mudHistoryCutoff+1,...(room.mudHistoryKeep===false?{policy:'live'}:{})}:{})}};
+}
+// Reliable room-local tool history. Host assigns sequence, refuses out-of-range edits.
+function toolSync(world,p,msg,now){
+ if(world.map!=='mud' || !Number.isSafeInteger(msg.toolCursor))return {};
+ const h=world.toolHistory??={events:[],ids:new Map(),trees:new Set(),next:1};
+ let ack;
+ const a=msg.toolAction;
+ if(a&&typeof a.id==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(a.id)){
+   p.toolAcks??=new Map();
+   ack=p.toolAcks.get(a.id);
+   if(!ack){
+     let event=null,reason='Недопустимое действие';
+     if(p.state.walk&&!p.riding&&Number.isFinite(a.x)&&Number.isFinite(a.s)&&Math.abs(a.x)<=100000&&a.s>=-120&&a.s<=200000&&Math.hypot(p.state.px-a.x,p.state.ps-a.s)<=5.5&&now-(p.toolAt??0)>=280){
+       if(a.kind==='dig'&&Number.isFinite(a.dir)&&Math.abs(a.dir)<=Math.PI*2){
+         event={kind:'dig',x:a.x,s:a.s,dir:a.dir};
+       }else if(a.kind==='tree'&&typeof a.key==='string'&&/^T[0-8]:-?\d+:-?\d+$/.test(a.key)&&Number.isInteger(a.type)&&a.type>=0&&a.type<=8&&a.key===('T'+a.type+':'+Math.round(a.x*100)+':'+Math.round(a.s*100))&&[a.y,a.r,a.h,a.heading,a.tip].every(Number.isFinite)&&Math.abs(a.y)<=1000&&a.r>=.03&&a.r<=.8&&a.h>=2&&a.h<=35&&Math.abs(a.heading)<=Math.PI*2&&Math.abs(a.tip)<=Math.PI*2&&!h.trees.has(a.key)&&h.trees.size<128){
+         event={kind:'tree',key:a.key,type:a.type,x:a.x,s:a.s,y:a.y,r:a.r,h:a.h,heading:a.heading,tip:a.tip};
+       }
+     }
+     if(event&&h.events.length<16384){
+       const k=p.id+':'+a.id;
+       if(h.ids.has(k))ack={id:a.id,ok:true,seq:h.ids.get(k)};
+       else {
+         event={seq:h.next++,id:p.id+":"+a.id,...event};
+         h.events.push(event);h.ids.set(k,event.seq);if(event.kind==='tree')h.trees.add(event.key);
+         p.toolAt=now;ack={id:a.id,ok:true,seq:event.seq};
+       }
+     }else ack={id:a.id,ok:false,message:reason};
+     p.toolAcks.set(a.id,ack);if(p.toolAcks.size>64)p.toolAcks.delete(p.toolAcks.keys().next().value);
+   }
+ }
+ const latest=h.next-1,cursor=Math.max(0,Math.min(latest,msg.toolCursor));
+ const events=h.events.slice(cursor,cursor+48);
+ return {...(ack?{toolAck:ack}:{}),toolHistory:{epoch:world.trafficEpoch,first:1,latest,cursor:cursor+events.length,events}};
+}
+
 function room(c,hostId){
- const cars=new Map(),chat=[],epoch=Date.now(),mode=c.gameMode;
- const g={hostId,phase:"waiting",round:0,stage:1,stages:mode==="tournament"?3:1,
-   participants:[],minReady:mode==="teamdrift"?4:2,powerCapHp:300};
- let last=0,tagAt=0,links=[],requests=[];
- const car=p=>cars.get(p.id);
- const legal=p=>{
-   const s=car(p).powerSpec;
-   return mode!=="power"||s&&s.hp<=300&&s.turbo===0&&!s.ecu&&!s.intake&&!s.exhaust;
- };
- const add=p=>g.participants.push({id:p.id,name:p.name,ready:false,active:false,points:0});
- function command(id,a,t){
-   if(a==="reset"&&id===hostId){
-     g.phase="waiting";g.stage=1;g.participants=[];cars.forEach(add);return true;
-   }
-   if(!["waiting","results"].includes(g.phase))return false;
-   const self=g.participants.find(x=>x.id===id);
-   if(a==="ready"||a==="unready"){
-     if(a==="ready"&&!legal(self))return false;
-     self.ready=a==="ready";return true;
-   }
-   if(a!=="start"||id!==hostId)return false;
-   const group=g.participants.filter(p=>p.ready&&legal(p)&&!car(p).walk&&!car(p).riding);
-   if(group.length<g.minReady||mode==="teamdrift"&&group.length!==4||mode==="tandem"&&group.length%2)return false;
-   if(g.phase==="results"&&mode==="tournament")g.stage=g.stage%3+1;
-   const type=mode==="tournament"?["sprint","drift","race"][g.stage-1]:mode;
-   const target=({race:3000,rally:3000,drag:402,sprint:1000,power:3000})[type]||2000;
-   const startS=Math.round(cars.get(hostId).s),startAt=t+5000;
-   Object.assign(g,{phase:"countdown",round:g.round+1,stageType:type,startAt,startS,target,
-     endAt:startAt+(/^(drift|tandem|teamdrift|tag|pursuit)$/.test(type)?120000:600000),
-     targetId:group[Math.floor(Math.random()*group.length)].id,winnerId:"",winnerTeam:null,
-     sharedCheckpoint:0,teamScores:[],routeStops:[.25,.5,.75,1].map(f=>startS+target*f)});
-   for(const p of g.participants){
-     const i=group.indexOf(p);
-     Object.assign(p,{active:i>=0,gridIndex:i,finished:false,finishMs:null,score:0,progress:0,
-       points:g.stage===1?0:p.points,checkpoints:0,role:type==="pursuit"?(i%2?"runner":"police"):"",
-       team:type==="teamdrift"?1+Math.floor(i/2):null,pairId:String(Math.floor(i/2)),disqualified:false});
-   }
-   tagAt=last=startAt;return true;
- }
- function update(t){
-   if(g.phase==="countdown"&&t>=g.startAt)g.phase="running";
-   if(g.phase!=="running")return;
-   const dt=Math.max(0,Math.min(.5,(t-last)/1000));last=t;
-   const list=g.participants.filter(p=>p.active),type=g.stageType,elapsed=t-g.startAt;
-   const finish=p=>{p.finished=true;p.finishMs=elapsed};
-   const drift=p=>Math.abs(car(p).angle)>.12&&car(p).speed>5?Math.min(100,Math.abs(car(p).angle)*car(p).speed*5):0;
-   const timed=["drift","tandem","teamdrift","tag","pursuit"].includes(type);
-   const shared=["delivery","routeconvoy","convoy"].includes(type);
-   for(const p of list){
-     if(p.finished||p.disqualified)continue;
-     const v=car(p);
-     if(v.walk||v.riding||!legal(p)){p.disqualified=true;p.reason="Нарушение условий заезда";continue}
-     p.progress=Math.max(0,v.s-g.startS);
-     if(type==="drift")p.score+=drift(p)*dt;
-     if(type==="tandem"||type==="teamdrift"){
-       const mate=list.find(x=>x!==p&&x.pairId===p.pairId);
-       p.role=(p.gridIndex%2===0)===(elapsed<60000)?"lead":"follow";
-       if(mate&&distance(v,car(mate))<25)p.score+=dt*Math.min(drift(p),drift(mate));
-     }
-     if(type==="tag"&&p.id===g.targetId){
-       p.score+=dt;
-       const next=list.find(x=>x!==p&&distance(v,car(x))<4);
-       if(next&&t-tagAt>3000){g.targetId=next.id;tagAt=t}
-     }
-     if(type==="pursuit"&&p.role==="runner"){
-       const police=list.find(x=>x.role==="police"&&distance(v,car(x))<4);
-       if(police&&elapsed>4000){finish(p);police.score+=120}else p.score+=dt;
-     }
-     if(type==="rally")p.checkpoints=Math.max(p.checkpoints,Math.floor(p.progress/500));
-     if(!timed&&!shared&&p.progress>=g.target)finish(p);
-   }
-   if(type==="tag")for(const p of list)p.role=p.id===g.targetId?"target":"chaser";
-   if(type==="teamdrift")g.teamScores=[1,2].map(team=>({team,score:list.reduce((s,p)=>s+(p.team===team?p.score:0),0)}));
-   if(shared&&list.length){
-     const stop=g.routeStops[g.sharedCheckpoint];
-     if(list.every(p=>type==="delivery"?Math.abs(car(p).s-stop)<20&&car(p).speed<1:car(p).s>=stop)&&
-       (type==="delivery"||Math.max(...list.map(p=>p.progress))-Math.min(...list.map(p=>p.progress))<120)){
-       g.sharedCheckpoint++;
-       for(const p of list){p.checkpoints=g.sharedCheckpoint;if(g.sharedCheckpoint===4)finish(p)}
-     }
-   }
-   if(t>=g.endAt||list.every(p=>p.finished||p.disqualified)||type==="pursuit"&&list.every(p=>p.role!=="runner"||p.finished)){
-     g.phase="results";
-     const rank=list.filter(p=>!p.disqualified).sort((a,b)=>timed?b.score-a.score:(a.finishMs??Infinity)-(b.finishMs??Infinity)||b.progress-a.progress);
-     if(mode==="tournament"){
-       rank.forEach((p,i)=>p.points+=rank.length-i);rank.sort((a,b)=>b.points-a.points);
-     }
-     g.winnerId=rank[0]?.id;
-     if(type==="teamdrift")g.winnerTeam=g.teamScores.sort((a,b)=>b.score-a.score)[0].team;
-     for(const p of g.participants)p.ready=false;
-   }
- }
- function leave(p){
-   if(p.riding){const q=cars.get(p.riding);if(q)q.passenger=null;p.riding=null}
-   if(p.passenger){const q=cars.get(p.passenger);if(q)q.riding=null;p.passenger=null}
- }
- function detach(id){
-   const keep=l=>l.a!==id&&l.b!==id;
-   links=links.filter(keep);requests=requests.filter(keep);
- }
+ const world={map:c.map,gameMode:c.gameMode,trafficEpoch:Date.now(),players:new Map(),chat:[],towLinks:[],towRequests:[],mudHistoryKeep:true,game:createGame(c.gameMode)};
  function drop(id){
-   const p=cars.get(id);if(!p)return;
-   leave(p);detach(id);cars.delete(id);
-   g.participants=g.participants.filter(x=>x.id!==id);
-   if(g.targetId===id)g.targetId=g.participants.find(x=>x.active)?.id;
- }
- function tow(p,{target,action},t){
-   const q=cars.get(target),id=p.id;
-   if(action==="detach"){detach(id);return true}
-   if(!q||q===p||c.map!=="mud")return false;
-   const req=requests.find(r=>r.a===target&&r.b===id);
-   if(action==="decline"&&req){detach(id);return true}
-   const d=distance(p,q);
-   if(d<3.8||d>10.5||[p,q].some(v=>v.walk||v.speed>=1.55||links.some(l=>[l.a,l.b].includes(v.id))))return false;
-   if(action==="request"){
-     if(requests.some(r=>[r.a,r.b].some(k=>k===id||k===target)))return false;
-     requests.push({a:id,b:target,expires:t+30000});return true;
-   }
-   if(action!=="accept"||!req)return false;
-   detach(id);
-   const end=(a,b)=>(b.s-a.s)*Math.cos(a.heading)+(b.x-a.x)*Math.sin(a.heading)>0?1:-1;
-   links.push({a:target,b:id,ae:end(q,p),be:end(p,q),rest:Math.max(5.5,d)});return true;
+   const p=world.players.get(id);if(!p)return;
+   for(const q of world.players.values())if(q.riding===id)seatExit(world,q,'Водитель вышел из комнаты');
+   world.players.delete(id);
+   gameMemberGone(world,p,Date.now());memberNotice(world,p,'leave');
+   towClear(world,Date.now());
  }
  function sync(id,msg){
-   const t=Date.now(),s=msg.state;
-   if(!s||![s.x,s.s,s.heading,s.px,s.ps,s.ph,s.speed].every(Number.isFinite)||typeof s.vehicle!=="string")return;
-   let p=cars.get(id);
-   if(!p){if(cars.size>=c.max)return;p={id,name:clean(msg.name,24)||"Игрок"};add(p)}
-   const {name,riding,passenger}=p;
-   cars.set(id,p={...s,id,name,t,riding,passenger,voice:false});
-   if(!p.walk&&p.riding)leave(p);
-   requests=requests.filter(r=>r.expires>t);
-   links=links.filter(l=>distance(cars.get(l.a),cars.get(l.b))<l.rest+6);
-   const ack={};
-   if(msg.chat){
-     const text=clean(msg.chat.text,200);
-     if(text){chat.push({id:uid(),text,name,t,playerId:id});if(chat.length>40)chat.shift()}
-     ack.chatAck={id:msg.chat.id,status:text?"ok":"invalid"};
+   if(!msg||typeof msg!=='object')return;
+   const now=Date.now(),st=state(msg.state,world.map);
+   let p=world.players.get(id);
+   if(!p){
+     if(world.players.size>=c.max)return;
+     // Host joins first before accepting other members.
+     if(id!==hostId&&!world.players.has(hostId))return;
+     p={id,name:clean(msg.name,24)||"Игрок",state:st,t:0,seen:now,seq:0,last:0,riding:null,chatAcks:new Map(),chatTimes:[]};
+     world.players.set(id,p);memberNotice(world,p,'join',now);gameHost(world);
    }
-   if(msg.seatAction){
-     const a=msg.seatAction,q=cars.get(a.target);
-     let ok=false;
-     if(a.action==="board"&&p.walk&&!p.riding&&q&&!q.walk&&!q.passenger&&q.speed<2&&Math.hypot(q.x-p.px,q.s-p.ps)<7){
-       p.riding=q.id;q.passenger=id;ok=true;
-     }else if(a.action==="leave"&&p.riding||a.action==="eject"&&p.passenger){leave(p);ok=true}
-     ack.seatAck={id:a.id,ok,message:ok?"Поездка обновлена":"Место недоступно"};
+   const mount=mudMount(world,msg);mudHistStart(world,p,msg);
+   const stale=mount&&mount!=='legacy'&&p.mudAcceptedMount===mount&&Number.isFinite(st.sampleAt)&&Number.isFinite(p.state.sampleAt)&&p.seq>0&&st.sampleAt<=p.state.sampleAt;
+   p.seen=now;gameTick(world,now);
+   if(!stale&&now-p.last>=45){
+      p.last=p.t=now;p.seq++;p.state=st;p.mudAcceptedMount=mount;
+      gameSample(world,p,now);mudHistRecord(world,p,now);
    }
-   if(msg.towAction){
-     const ok=tow(p,msg.towAction,t);
-     ack.towAck={id:msg.towAction.id,ok,message:ok?"Трос · принято":"Остановитесь на расстоянии 4–10 м"};
-   }
-   if(msg.gameAction){
-     const ok=command(id,msg.gameAction.action,t);
-     ack.gameAck={id:msg.gameAction.id,ok,message:ok?"Принято":"Проверьте готовность, состав и машины"};
-   }
-   update(t);
-   return {id,serverTime:t,trafficEpoch:epoch,players:[...cars.values()],gameMode:mode,game:g,
-     weather:c.weather,mudTime:c.mudTime,traffic:c.traffic,seatProtocol:1,towProtocol:1,
-     towRequests:requests.filter(r=>[r.a,r.b].includes(id)).map(r=>({...r,name:cars.get(r.a===id?r.b:r.a).name})),
-     towLinks:links,chat:chat.slice(chat.findIndex(x=>x.id===msg.chatSince)+1),chatLatest:chat.at(-1)?.id,...ack};
+   clearSeats(world,now);const seatAck=seatCommand(world,p,msg.seatAction,now);
+   const chatAck=processChat(world,p,msg.chat,now),gameAck=gameCommand(world,p,msg.gameAction,now);
+   towClear(world,now);const towAck=towCommand(world,p,msg.towAction,now);
+   const cursor=typeof msg.chatSince==='string'?world.chat.findIndex(x=>x.id===msg.chatSince):-1;
+   return {id,serverTime:now,trafficEpoch:world.trafficEpoch,players:[...world.players.values()].map(q=>({id:q.id,name:q.name,t:q.t,seq:q.seq,...q.state,riding:q.riding??null,passenger:[...world.players.values()].find(r=>r.riding===q.id)?.id??null,voice:false})),
+     gameProtocol:1,gameMode:world.gameMode,game:gameSnapshot(world,now),weather:c.weather,mudTime:c.mudTime,traffic:c.traffic,max:c.max,
+     seatProtocol:1,seatAck,seatExit:p.seatExit??null,...towView(world,p,towAck),...mudHistView(world,p,msg),...toolSync(world,p,msg,now),
+     ...(world.map==='mud'?{mudHistoryPolicy:1,mudHistoryKeep:true}:{}),
+     chat:world.chat.slice(cursor+1),chatLatest:world.chat.at(-1)?.id||'',...(chatAck?{chatAck}:{}),...(gameAck?{gameAck}:{})};
  }
  return {sync,drop};
 }
@@ -174,13 +756,14 @@ function unpack(value,type){
   try{
     if(value.length>32000||!value.trim().startsWith("SO1."))throw Error();
     const o=JSON.parse(atob(value.trim().slice(4)));
+    if(type==="offer"&&o.cfg?.protocol!==3)throw Error();
     if(o.type!==type||typeof o.sdp!=="string"||!/^\w{32}$/.test(o.key)||!o.sdp.includes("m=application")||/m=(audio|video)/.test(o.sdp))throw Error();
     return o;
   }catch{throw Error("Проверьте код целиком · "+(type==="offer"?"приглашение":"ответ"))}
 }
 // MQTT 3.1.1 over WSS, clean sessions, QoS 0, no retained messages.
 // Only public listings, anonymous discovery and encrypted handshakes.
-const prefix="severny-okrug/rooms-v2/";
+const prefix="severny-okrug/rooms-v3/";
 const encode=s=>Array.from(new TextEncoder().encode(s));
 const str=s=>{const b=encode(s);return [b.length>>8,b.length&255,...b]};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -243,77 +826,152 @@ function broker(topics,ready,handle,offline){
  return {publish,stop(){closed=true;clearTimeout(retry);clearTimeout(deadline);clearInterval(heartbeat);ws?.close()}};
 }
 function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
- const create=q("create"),grid=box.querySelector(".sl59Grid"),card=create.closest("section"),list=grid.firstElementChild;
+ const create=q("create"),grid=box.querySelector(".sl59Grid"),list=grid.firstElementChild,footer=box.querySelector(".sl59Foot");
  const style=document.createElement("style");
- style.textContent=`.slOnlineBox[data-peer] .sl59Grid>section:first-child,.slOnlineBox[data-peer] .sl59Advanced,.slOnlineBox[data-peer] #sl141CreatePassword,.slOnlineBox[data-peer] label[for=sl141CreatePassword],.slOnlineBox[data-peer] #sl141CreatePassword+small,.slOnlineBox[data-peer] .sl59Grid>section:last-child>small:first-of-type,.slOnlineBox[data-peer] [data-sl-net=mudHistoryWrap],.slOnlineBox:not([data-peer]) .peerOnly{display:none!important}
- .slOnlineBox .peerOnly{min-width:0}.peerOnly textarea{background:#102131;color:white;border:1px solid #63948f;border-radius:8px;box-sizing:border-box;width:100%;user-select:text;touch-action:auto;padding:8px}
- .peerOnly button{width:100%;margin:4px 0}.peerOnly small{display:block;margin:6px 0}.peerOnly input[type=checkbox]{width:auto;appearance:auto}`;
+ style.textContent=`
+ .slOnlineBox[data-peer] [data-sl-net="rooms"],.slOnlineBox[data-peer] [data-sl-net="roomInfo"],
+ .slOnlineBox[data-peer] .sl59Advanced,.slOnlineBox[data-peer] #sl141CreatePassword,.slOnlineBox[data-peer] label[for=sl141CreatePassword],
+ .slOnlineBox[data-peer] #sl141CreatePassword+small,.slOnlineBox[data-peer] #sl141JoinPassword,.slOnlineBox[data-peer] label[for=sl141JoinPassword],
+ .slOnlineBox[data-peer] [data-sl-net=mudHistoryWrap],.slOnlineBox[data-peer] [data-sl-net=mudHistoryInfo],
+ .slOnlineBox:not([data-peer]) .peerOnly{display:none!important}
+ .slOnlineBox .peerOnly{min-width:0}
+ .slOnlineBox .peerJoinDetails{border-top:1px solid #ffffff17;padding-top:8px;display:grid;gap:6px}
+ .slOnlineBox .peerJoinDetails summary{color:#c1d5e4;font-size:12px;cursor:pointer;touch-action:manipulation}
+ .slOnlineBox .peerJoinDetails textarea{font:inherit;background:#1a2530;color:#e4ebf3;border:1px solid #46525e;border-radius:7px;box-sizing:border-box;width:100%;margin:7px 0;user-select:text;touch-action:auto;padding:8px;resize:vertical;min-height:44px}
+ .slOnlineBox .peerJoinDetails button{width:100%;margin-bottom:5px}
+ .slOnlineBox .peerVisibility{display:flex;align-items:center;gap:7px}
+ .slOnlineBox .peerVisibility input[type=checkbox]{width:auto;margin:0;padding:0;appearance:auto}
+ .slOnlineBox .peerLegacy{font-size:12px;padding:7px;justify-self:start;background:transparent;color:#aab8c5}
+ .slOnlineBox .peerRoomsLive:focus-within{scrollbar-color:#66717d transparent}
+ .slOnlineBox .peerOnly[hidden]{display:none!important}
+ `;
  box.append(style);
- const directory=document.createElement("section");directory.className="sl59Card peerOnly";
- directory.innerHTML='<h3>Открытые комнаты</h3><div id="peerRooms"></div><small></small><h3>Вход по приглашению</h3><textarea rows="3" id="peerOffer" placeholder="Код от ведущего"></textarea><button type="button" id="peerJoin">Войти по приглашению</button><small role="alert"></small>';
- list.after(directory);
+ // Preserve both original cards and their responsive layout, using a distinct
+ // list container so legacy directory rendering cannot overwrite P2P results.
+ const rooms=document.createElement("div");rooms.className="sl59Rooms peerOnly peerRoomsLive";rooms.id="peerRooms";rooms.setAttribute("aria-live","polite");rooms.setAttribute("aria-label","Открытые комнаты P2P");
+ q("rooms").after(rooms);
+ const info=document.createElement("small");info.className="peerOnly";q("roomInfo").after(info);
+ const invite=document.createElement("details");invite.className="peerOnly peerJoinDetails";
+ invite.innerHTML='<summary>Вход по приглашению (прямая связь)</summary><small>Если друга нет в списке, попроси у него приглашение.</small><textarea rows="3" id="peerOffer" aria-label="Приглашение P2P" placeholder="Код приглашения от ведущего" spellcheck="false"></textarea><button type="button" class="sl59Primary" id="peerJoin">Войти по приглашению</button>';
+ list.append(invite);
  const options=document.createElement("div");options.className="peerOnly";
- options.innerHTML='<label><input id="peerPublic" type="checkbox" checked> Показывать всем в списке</label><small>Без отметки — только по приглашению. Коды содержат сетевые адреса. Передавайте их лично.</small>';
+ options.innerHTML='<label class="peerVisibility"><input id="peerPublic" type="checkbox" checked> Показывать всем в списке</label><small>Без отметки — только по приглашению. Коды приглашений передавайте лично.</small>';
  create.before(options);
- const toggle=document.createElement("button");toggle.type="button";grid.after(toggle);
- const rooms=directory.querySelector("#peerRooms"),info=directory.querySelector("small"),error=directory.lastChild;
- const entries=new Map();let bus,expire;
- function status(text){q("connection").dataset.state="ok";q("connectionText").textContent=text}
- function stop(){bus?.stop();bus=null;clearInterval(expire)}
+ const toggle=document.createElement("button");toggle.type="button";toggle.className="peerLegacy";footer.append(toggle);
+ const entries=new Map();let bus,expire,sendFind,joinDelay,refreshDelay,joinGeneration=0,displayKey="",state="idle";
+ const active=()=>box.hasAttribute("data-peer");
+ function status(text,kind="ok"){q("connection").dataset.state=kind;q("connectionText").textContent=text}
+ function stop(){
+   bus?.stop();bus=null;sendFind=null;clearInterval(expire);clearTimeout(joinDelay);clearTimeout(refreshDelay);joinGeneration++;
+   state="idle";entries.clear();displayKey="";
+   rooms.replaceChildren();q("join").disabled=false;q("refresh").disabled=false;
+ }
+ const label=(select,value)=>[...select.options].find(x=>x.value===value)?.textContent||String(value);
+ function weatherLabel(c){
+   const cold=["forest","mountain","countryWinter","mkadWinter","wintervillage"].includes(c.map),fall=["autumn","district"].includes(c.map),wet=c.map==="rain"||c.map.startsWith("mud");
+   return ({default:"По умолчанию",clear:c.map==="rain"?"Без дождя":fall?"Ясная осень":c.map.startsWith("mud")?"Сухо, ясно":"Ясно",fog:"Туман",severe:wet?"Ливень":cold?"Метель":fall?"Ветреный листопад":"Пасмурно",mistRain:"Морось",steadyRain:"Дождь",thunder:"Гроза",afterRain:"После дождя",frost:"Осенний заморозок"})[c.weather]||label(q("weather"),c.weather);
+ }
+ function makeRow(m){
+   const c=m.cfg,button=document.createElement("button"),body=document.createElement("span"),title=document.createElement("strong"),sub=document.createElement("small"),badge=document.createElement("span"),count=document.createElement("span");
+   button.type="button";button.className="sl59Room";button.disabled=state==="offline"||m.count>=c.max;
+   title.textContent=label(q("map"),c.map);badge.className="sl138ModeBadge";badge.dataset.mode=c.gameMode;badge.textContent=label(mode,c.gameMode);
+   sub.textContent="Код: "+c.code+" · "+weatherLabel(c)+" · трафик: "+label(q("traffic"),String(c.traffic));
+   count.className="sl59Count";count.textContent=m.count+"/"+c.max+(m.count>=c.max?" · Полная":state==="offline"?" · Ожидаем связь":" · Войти →");
+   body.append(title,badge,sub);button.append(body,count);
+   button.onclick=()=>{q("code").value=c.code;const latest=entries.get(m.id);if(!latest||Date.now()-latest.at>26000){show();q("status").textContent="Комната больше не в списке.";return;}if(latest.count>=latest.cfg.max){show();q("status").textContent="Комната заполнена.";return;}launch({join:latest.id,pub:latest.pub,cfg:latest.cfg})};
+   return button;
+ }
  function show(){
-   for(const [key,r] of entries)if(Date.now()-r.at>26000){r.btn.remove();entries.delete(key)}
-   info.textContent=entries.size?"Нажмите на комнату для входа":"Пока нет открытых комнат";
+   for(const [key,r] of entries)if(Date.now()-r.at>26000)entries.delete(key);
+   const filter=q("modeFilter").value,shown=[...entries.values()].filter(r=>filter==="all"||r.cfg.gameMode===filter).sort((a,b)=>b.count-a.count||a.cfg.code.localeCompare(b.cfg.code));
+   const signature=JSON.stringify([state,filter,shown.map(r=>[r.id,r.count,r.cfg])]);
+   if(signature!==displayKey){
+     displayKey=signature;
+     const focused=rooms.contains(document.activeElement)?document.activeElement?.dataset.peerRoomId:null;
+     if(!shown.length){
+       rooms.textContent=state==="connecting"?"Загружаем комнаты…":state==="active"?"Ты уже в комнате.":state==="offline"?"Список временно недоступен.":"Пока нет открытых комнат. Создай свою!";
+       if(entries.size&&filter!=="all")rooms.textContent="Нет комнат в этом режиме. Выбери другой режим.";
+     }else{
+       rooms.replaceChildren(...shown.map(m=>{const btn=makeRow(m);btn.dataset.peerRoomId=m.id;return btn}));
+       if(focused)Array.from(rooms.children).find(b=>b.dataset.peerRoomId===focused)?.focus({preventScroll:true});
+     }
+   }
+   info.textContent=entries.size?"Показано: "+shown.length+" из "+entries.size+" · Обновляется автоматически":state==="offline"?"Можно войти по приглашению.":"Список обновляется автоматически.";
  }
  function scan(){
-   if(!box.open||!box.hasAttribute("data-peer")||cfg?.p2p)return stop();
-   if(bus)return;
-   status("Можно создать комнату или войти по приглашению");
+   if(!box.open||!active()){stop();return}
+   if(document.body.classList.contains("peerRoom")){if(bus)stop();state="active";show();status("Прямая связь · комната");return}
+   if(bus){show();return}
+   state="connecting";status("Подключаемся к общему списку…","wait");show();
    expire=setInterval(show,4000);
-   bus=broker(["list"],send=>{status("Общий список · прямое подключение");send("find",{});show()},(_,m)=>{
+   bus=broker(["list"],send=>{
+     sendFind=()=>send("find",{});state="ready";status("Онлайн · прямые комнаты P2P");sendFind();show()
+   },(_,m)=>{
      if(!/^[a-f0-9]{32}$/.test(m.id)||typeof m.pub!=="string"||m.pub.length!==88)return;
-     const old=entries.get(m.id);
-     if(m.closed){old?.btn.remove();entries.delete(m.id);show();return}
-     if(!valid(m.cfg)||!Number.isInteger(m.count)||m.count<1||m.count>m.cfg.max||!old&&entries.size>=60)return;
-     const btn=old?.btn||document.createElement("button"),c=m.cfg;
-     btn.type="button";btn.className="sl59Room";btn.disabled=m.count>=c.max;
-     const label=(select,value)=>[...select.options].find(x=>x.value===value)?.textContent;
-     btn.textContent=label(q("map"),c.map)+" · "+label(mode,c.gameMode)+" · "+c.code+" · "+m.count+"/"+c.max;
-     btn.onclick=()=>launch({join:m.id,pub:m.pub,cfg:c});
-     if(!old)rooms.append(btn);entries.set(m.id,{at:Date.now(),btn});show();
-   },()=>status("Список недоступен · можно войти по приглашению"));
+     if(m.closed){entries.delete(m.id);show();return}
+     if(!valid(m.cfg)||!Number.isInteger(m.count)||m.count<1||m.count>m.cfg.max||!entries.has(m.id)&&entries.size>=60)return;
+     entries.set(m.id,{id:m.id,pub:m.pub,cfg:m.cfg,count:m.count,at:Date.now()});show();
+   },()=>{sendFind=null;state="offline";status("Список недоступен · можно войти по приглашению","error");show()});
  }
  function choose(peer){
    box.toggleAttribute("data-peer",peer);toggle.textContent=peer?"Старые серверные комнаты":"Вернуться к прямым комнатам";
-   if(peer){cancelRefresh();scan()}else{stop();if(box.open)refresh(true)}
+   if(peer){cancelRefresh();q("refresh").disabled=false;scan()}else{stop();if(box.open)refresh(true)}
  }
- toggle.onclick=()=>choose(!box.hasAttribute("data-peer"));
+ toggle.onclick=()=>choose(!active());
+ const capture=(key,fn)=>q(key).addEventListener("click",e=>{if(!active())return;e.preventDefault();e.stopImmediatePropagation();fn()},{capture:true,signal:lifetime.signal});
+ capture("refresh",()=>{if(state==="offline")stop();scan();sendFind?.();show();q("status").textContent="Обновляем список комнат…";clearTimeout(refreshDelay);refreshDelay=setTimeout(()=>{if(q("status").textContent==="Обновляем список комнат…")q("status").textContent=state==="offline"?"Список временно недоступен.":""},1500)});
+ capture("join",()=>{
+   const code=q("code").value.trim().toUpperCase();
+   if(!/^[A-Z0-9]{6,16}$/.test(code)){q("status").textContent="Введи код комнаты (6–16 букв или цифр).";q("code").focus();return}
+   if(!q("name").value.trim()){q("status").textContent="Сначала введи свой ник.";q("name").focus();return}
+   const lookup=()=>{
+     if(state==="offline")return false;
+     const found=[...entries.values()].filter(m=>Date.now()-m.at<=26000&&m.cfg.code===code);
+     if(!found.length)return false;
+     if(found.length>1){q("status").textContent="Найдено несколько комнат с этим кодом. Выбери нужную из списка.";return true}
+     const m=found[0];if(m.count>=m.cfg.max){q("status").textContent="Комната заполнена.";return true}
+     launch({join:m.id,pub:m.pub,cfg:m.cfg});return true;
+   };
+   if(lookup())return;
+   clearTimeout(joinDelay);const gen=++joinGeneration;q("status").textContent="Ищем комнату…";scan();sendFind?.();
+   joinDelay=setTimeout(()=>{if(gen!==joinGeneration||!box.open||!active())return;if(!lookup())q("status").textContent=state==="offline"?"Не удалось обновить список. Попроси приглашение.":"Комната не найдена. Проверь код или попроси приглашение у друга."},1500);
+ });
+ q("modeFilter").addEventListener("change",()=>{if(active())show()},{signal:lifetime.signal});
  choose(!cfg||!!cfg.p2p);
  box.addEventListener("toggle",scan,{signal:lifetime.signal});
+ // The mount-time cfg does not change when a player leaves. Live peer-room
+ // lifecycle notifications restart discovery even when the dialog is already open.
+ window.addEventListener("so-peer-state",scan,{signal:lifetime.signal});
+ const wake=()=>{if(document.visibilityState!=="hidden"&&box.open&&active()&&!document.body.classList.contains("peerRoom")){if(state==="offline")stop();scan();sendFind?.();}};
+ window.addEventListener("online",wake,{signal:lifetime.signal});
+ window.addEventListener("focus",wake,{signal:lifetime.signal});
+ document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
  lifetime.signal.addEventListener("abort",stop,{once:true});
- function valid(c){return c&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
+ function valid(c){return c&&c.protocol===3&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
    try{
      if(!window.RTCPeerConnection)throw Error("Нужен браузер с WebRTC");
      if(!q("name").value.trim()){q("name").focus();throw Error("Введите имя вверху")}
      if(offer){
-       const o=offer===true?unpack(directory.querySelector("textarea").value,"offer"):offer,c=o.cfg;
+       const o=offer===true?unpack(invite.querySelector("textarea").value,"offer"):offer,c=o.cfg;
        if(!valid(c))throw Error("Настройки комнаты не поддерживаются");
-       q("mudTime").value=c.mudTime;
+       q("mudTime").value=c.mudTime;q("code").value=c.code;
        enter(c.code,c.map,c.max,c.weather,c.traffic,false,c.gameMode,"",false,true,o);
      }else{
        q("generate").click();
        enter(q("code").value,q("map").value,capacity(),q("weather").value,Number(q("traffic").value),false,mode.value,"",false,true,options.querySelector("input").checked?{publicHost:true}:true);
      }
-   }catch(e){error.textContent=e.message;status(e.message)}
+   }catch(e){q("status").textContent=e.message;status(e.message,"error")}
  }
- create.addEventListener("click",e=>{if(box.hasAttribute("data-peer")){e.preventDefault();e.stopImmediatePropagation();launch(false)}},true);
- directory.querySelector("#peerJoin").onclick=()=>launch(true);
+ capture("create",()=>launch(false));
+ invite.querySelector("#peerJoin").onclick=()=>launch(true);
 }
+
 function connect(c,sample,receive,gone){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
-  let announce=()=>{},publicKey="",joinedPeer=false,closed=false,pending,guest,timer,waiting=0;
+  let hostSampled=false,announce=()=>{},publicKey="",joinedPeer=false,closed=false,pending,guest,timer,waiting=0;
   const peers=new Set(),root=document.createElement("div");
   root.style.cssText="position:fixed;right:10px;top:10px;z-index:2147483646;max-width:94vw;pointer-events:auto;font:14px system-ui;color:#eefaff";
   root.innerHTML=`<style>body:not(:has(#pause:not([hidden]))) #peerBox:has(section[hidden]){display:none!important} #peerBox section[hidden]{display:none!important} body.peerRoom #sl89Voice,body.peerRoom #sl89VoiceQuick{display:none!important}
@@ -325,7 +983,7 @@ function connect(c,sample,receive,gone){
   <p role="status"></p><textarea readonly rows="3"></textarea><button id="peerCopy">Скопировать</button>
   <div ${host?"":"hidden"}><p>Вставьте ответ друга сюда</p><textarea rows="2"></textarea><button id="peerAccept">Принять ответ</button> <button id="peerNew">Новое приглашение</button></div>
   <p>Приглашения доступны в паузе. Ведущий должен оставаться в игре.</p><button id="peerLeave">Выйти из комнаты</button></section>`;
-  root.id="peerBox";document.body.append(root);document.body.classList.add("peerRoom");
+  root.id="peerBox";document.body.append(root);document.body.classList.add("peerRoom");window.dispatchEvent(new Event("so-peer-state"));
   const el=k=>root.querySelector(k),[out,input]=root.querySelectorAll("textarea"),status=el("p"),section=el("section");
   const say=s=>status.textContent=s;
   for(const event of ["keydown","keyup","pointerdown","touchstart","click"])root.addEventListener(event,e=>e.stopPropagation());
@@ -352,10 +1010,11 @@ function connect(c,sample,receive,gone){
         if(!peers.has(p)||typeof e.data!=="string"||e.data.length>250000)throw Error();
         const msg=JSON.parse(e.data);
         if(host){
+          if(!hostSampled){const own=sample();if(own){const self=local.sync(id,own);if(self){hostSampled=true;receive(self)}}}
           const reply=local.sync(p.id,msg);if(!reply)throw Error();
           ch.send(JSON.stringify(reply));
         }else{
-          if(!Array.isArray(msg.players)||msg.players.length>max||msg.gameMode!==gameMode)throw Error();
+          if(!Array.isArray(msg.players)||msg.players.length>max||msg.gameMode!==gameMode||!Number.isFinite(msg.serverTime))throw Error();
           waiting=0;receive(msg);
         }
       }catch{remove(p)}
@@ -380,9 +1039,9 @@ function connect(c,sample,receive,gone){
         const t=setTimeout(finish,4500);
         pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")finish()};
       });
-      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime}});return p}if(pending!==p)return;
+      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:3}});return p}if(pending!==p)return;
       const {type,sdp}=pc.localDescription;
-      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime}:undefined});
+      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:3}:undefined});
       say(host?"Отправьте этот код одному другу. Для следующего создайте новый.":"Отправьте этот ответ ведущему и дождитесь подключения.");
     }catch{if(remote)remove(p);else if(pending===p){remove(p);say("Ошибка WebRTC. Создайте новое приглашение")}}
   }
@@ -401,13 +1060,13 @@ function connect(c,sample,receive,gone){
     if(!host&&ch?.readyState!=="open")return;
     if(waiting){if(Date.now()-waiting>20000)remove(guest);return}
     const msg=sample();if(!msg)return;
-    if(host){const reply=local.sync(id,msg);if(reply)receive(reply)}
+    if(host){const reply=local.sync(id,msg);if(reply){hostSampled=true;receive(reply)}}
     else if(ch.bufferedAmount<16384){ch.send(JSON.stringify(msg));waiting=Date.now()}
   },100);
   let directory,advertTimer,joinTimeout;
   async function discover(){
     const auth=await identity();publicKey=auth.pub;if(closed)return;
-    const cfg={code,map,max,weather,traffic,gameMode,mudTime};
+    const cfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:3};
     if(host){
       let lastAd=0;
       const count=()=>1+[...peers].filter(p=>p.ch?.readyState==="open").length;
@@ -441,7 +1100,7 @@ function connect(c,sample,receive,gone){
         await prepare();
         if(out.value){send(target.join,{...await auth.wrap(target.pub,out.value),from:id});out.value="";say("Устанавливаем прямое соединение…")}
       },()=>say("Список временно недоступен. Попробуйте приглашение ведущего."));
-      joinTimeout=setTimeout(()=>{if(!joinedPeer){say("Соединение не установлено. Проверьте сеть или попросите приглашение.");section.hidden=false}},30000);
+      joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){gone("Соединение не установлено. Проверьте сеть или попросите приглашение")} },30000);
     }
   }
   if(isPublic)discover().catch(()=>{section.hidden=false;say("Список недоступен. Войдите по приглашению.")});
@@ -449,7 +1108,7 @@ function connect(c,sample,receive,gone){
   return ()=>{
     closed=true;clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);
     if(isPublic&&host&&directory)directory.publish("list",{id,pub:publicKey,closed:true});
-    directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom")
+    directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom");window.dispatchEvent(new Event("so-peer-state"))
   };
 
 }
