@@ -282,6 +282,30 @@ CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
       const slSeoHead="<title>Северный округ — онлайн автосимулятор, играть бесплатно</title><meta name=\"description\" content=\"Бесплатный браузерный автосимулятор «Северный округ»: дрифт, бездорожье, тюнинг автомобилей и онлайн-комнаты. Играй на ПК и телефоне без скачивания.\"><link rel=\"canonical\" href=\"https://sedoy228sd.github.io/severny-okrug/\"><meta property=\"og:type\" content=\"website\"><meta property=\"og:title\" content=\"Северный округ — онлайн автосимулятор, играть бесплатно\"><meta property=\"og:description\" content=\"Бесплатный браузерный автосимулятор «Северный округ»: дрифт, бездорожье, тюнинг автомобилей и онлайн-комнаты. Играй на ПК и телефоне без скачивания.\"><meta property=\"og:url\" content=\"https://sedoy228sd.github.io/severny-okrug/\"><meta name=\"twitter:card\" content=\"summary\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Северный округ\",\"url\":\"https://sedoy228sd.github.io/severny-okrug/\",\"description\":\"Бесплатный браузерный автосимулятор «Северный округ»: дрифт, бездорожье, тюнинг автомобилей и онлайн-комнаты. Играй на ПК и телефоне без скачивания.\",\"inLanguage\":\"ru\",\"genre\":[\"Автосимулятор\",\"Гонки\"],\"gamePlatform\":[\"Web browser\",\"PC\",\"Mobile\"]}<\/script>";
       markup=markup.replace(/<title>[^<]*<\/title>/i,()=>slSeoHead);
       markup=markup.replace(/document\.title\s*=\s*['"]Северный округ · FIX\d+['"]/g,()=>"document.title="+JSON.stringify("Северный округ — онлайн автосимулятор, играть бесплатно"));
+
+      // Adapt both verified FIX203 variants at their shared room boundary.
+      markup=markup.replace(/<head[^>]*>/i,m=>m+'<script src="./p2p.js?v=1"><'+'/script>');
+      markup=markup.replace('function start(c){\n    if(active)return;resetChat()', 'let closePeer;function start(c){\n    if(active)return;resetChat()')
+        .replace('let saved="";token="";sl110JoinNonce=',()=>`if(c.p2p){
+          onlineMode="p2p";report("P2P · подключение");
+          closePeer=window.SOpeer.connect(c,()=>{
+            const state=settings.state();
+            return state?{state,name:c.name,chatSince:chatLatest,chat:chatQueue[0],seatAction,towAction:sl182TowAction,gameAction:sl138Pending}:null;
+          },body=>{
+            if(!active)return;
+            myId=body.id;lastOK=performance.now();joined=true;sl112HadSession=true;
+            sl81ReceiveRoomWeather(body);receive(body.players,lastOK,false,body.serverTime);
+            seatReceive(body);sl182TowReceive(body);receiveChat(body);sl138GameReceive(body);
+            report("P2P · "+body.players.length+" / "+roomCapacity);
+          },reason=>sl112RoomGone(reason));return;
+        }
+        let saved="";token="";sl110JoinNonce=`)
+        .replace('function stop(notify=true){if(active&&config','function stop(notify=true){closePeer?.();closePeer=null;if(active&&config')
+        .replace('if(notify&&c){sl110JoinNonces','if(notify&&c&&!c.p2p){sl110JoinNonces')
+        .replace('locked=false,mudHistoryKeep=true){if(!nameReady()', 'locked=false,mudHistoryKeep=true,p2p=null){if(!nameReady()')
+        .replace('const next=slOnline.configFromURL(raw);if(password)', 'const next=slOnline.configFromURL(raw);if(p2p){next.p2p=p2p;raw=slOnline.leaveURL(raw)}if(password)')
+        .replace('q("create").onclick=async()=>{if(!nameReady()', 'window.SOpeer?.lobby(q,enter,capacity,modeSelect);q("create").onclick=async()=>{if(!nameReady()')
+        .replace('function refresh(force=false){if(!box.open','function refresh(force=false){if(cfg?.p2p||!box.open');
       document.open();document.write(markup);document.close();
     }catch(error){
       const el=document.getElementById('slLoading');
