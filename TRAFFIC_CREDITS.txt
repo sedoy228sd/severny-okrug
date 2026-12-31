@@ -1,0 +1,3 @@
+Traffic: Firby Traffic Russian fix 0.39 (user-provided archive, original author FIRBY; BeamNG/source model authors per archive). Adapted selected source traffic configurations for browser LOD and material colors.
+Lanos has no PC or road wheel in archive; body uses JBEAM default parts and Chevrolet Aveo wheels from same archive.
+Source model and texture data originally supplied by user; no BeamNG physics imported.

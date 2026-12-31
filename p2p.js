@@ -41,6 +41,7 @@ function state(s,map){
   for(const k of ['x','s','heading','px','ps','ph']){if(!Number.isFinite(s[k])||Math.abs(s[k])>1e7)throw fail(400,'Некорректная позиция');out[k]=Math.round(s[k]*1000)/1000;}
   for(const [k,min,max] of [['speed',0,120],['angle',-10,10],['brake',0,1],['gear',-1,8],['lift',0,15],['delta',-1,1],['pitch',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['roll',map==='mud'?-3.2:-1.5,map==='mud'?3.2:1.5],['ht',-.5,map==='mud'?2.8:2],['rpm',0,20000],['gas',0,1]]){if(s[k]!==undefined&&Number.isFinite(s[k]))out[k]=Math.max(min,Math.min(max,s[k]));}
   if(map==='mud'&&s.needHelp===true&&(out.speed||0)<=4.5)out.needHelp=true;
+  if(map==="mud"&&Number.isFinite(s.mudY)&&Math.abs(s.mudY)<=100000)out.mudY=Math.round(s.mudY*1000)/1000;
   const w207=s.winch207;
   if(map==='mud'&&w207&&typeof w207==='object'&&[1,-1].includes(w207.end)&&Number.isFinite(w207.length)&&w207.length>=1.7&&w207.length<=18&&Number.isFinite(w207.force)&&w207.force>=0&&w207.force<=19000){
     const tree=v=>Array.isArray(v)&&v.length===4&&v.every(Number.isFinite)&&Math.hypot(v[0]-out.x,v[1]-out.s)<=24&&Math.abs(v[2])<1000&&v[3]>=.09&&v[3]<=1.05?v.map(n=>Math.round(n*1000)/1000):null;
@@ -884,14 +885,14 @@ function unpack(value,type){
   try{
     if(value.length>32000||!value.trim().startsWith("SO1."))throw Error();
     const o=JSON.parse(atob(value.trim().slice(4)));
-    if(type==="offer"&&o.cfg?.protocol!==5)throw Error();
+    if(type==="offer"&&o.cfg?.protocol!==7)throw Error();
     if(o.type!==type||typeof o.sdp!=="string"||!/^\w{32}$/.test(o.key)||!o.sdp.includes("m=application")||/m=(audio|video)/.test(o.sdp))throw Error();
     return o;
   }catch{throw Error("Проверьте код целиком · "+(type==="offer"?"приглашение":"ответ"))}
 }
 // MQTT 3.1.1 over WSS, clean sessions, QoS 0, no retained messages.
 // Only public listings, anonymous discovery and encrypted handshakes.
-const prefix="severny-okrug/rooms-v5/";
+const prefix="severny-okrug/rooms-v7/";
 const encode=s=>Array.from(new TextEncoder().encode(s));
 const str=s=>{const b=encode(s);return [b.length>>8,b.length&255,...b]};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -1075,7 +1076,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  window.addEventListener("focus",wake,{signal:lifetime.signal});
  document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
  lifetime.signal.addEventListener("abort",stop,{once:true});
- function valid(c){return c&&c.protocol===5&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
+ function valid(c){return c&&c.protocol===7&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
    try{
@@ -1192,9 +1193,9 @@ function connect(c,sample,receive,gone){
         const t=setTimeout(finish,10000);
         pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")finish()};
       });
-      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:5}});return p}if(pending!==p)return;
+      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:7}});return p}if(pending!==p)return;
       const {type,sdp}=pc.localDescription;
-      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:5}:undefined});
+      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:7}:undefined});
       say(host?"Отправьте этот код одному другу. Для следующего создайте новый.":"Отправьте этот ответ ведущему и дождитесь подключения.");
     }catch{if(remote)remove(p);else if(pending===p){remove(p);say("Ошибка WebRTC. Создайте новое приглашение")}}
   }
@@ -1218,7 +1219,7 @@ function connect(c,sample,receive,gone){
   },100);
   let directory,advertTimer,joinTimeout;
   // The MQTT channel is only for encrypted signalling. No driving snapshots are sent here.
-  const offerCfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:5};
+  const offerCfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:7};
   function currentSignal(p){
     const d=p.pc.localDescription;if(!d)return null;
     return pack({type:d.type,sdp:d.sdp,key:p.key,cfg:host?offerCfg:undefined});
