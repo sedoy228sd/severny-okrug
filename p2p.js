@@ -913,46 +913,63 @@ async function identity(){
  }};
 }
 function broker(topics,ready,handle,offline){
- let ws,closed=false,retry,heartbeat,deadline,connected=false;
- function send(type,bytes){
-   if(ws?.readyState!==1)return;
+ // FIX216: socket-local callbacks, bounded reconnect and heartbeat watchdog.
+ let ws=null,closed=false,retry=0,heartbeat=0,deadline=0,connected=false,failures=0,lastInbound=0;
+ function clearTimers(){clearTimeout(retry);clearInterval(heartbeat);clearTimeout(deadline);retry=heartbeat=deadline=0;}
+ function send(type,bytes,socket=ws){
+   if(closed||socket!==ws||socket?.readyState!==1)return false;
    let n=bytes.length,h=[type];
    do{const b=n%128;n=Math.floor(n/128);h.push(b+(n?128:0))}while(n);
-   ws.send(Uint8Array.from([...h,...bytes]));
+   try{socket.send(Uint8Array.from([...h,...bytes]));return true;}catch{try{socket.close()}catch{}return false;}
  }
- const publish=(topic,obj)=>{if(connected)send(48,[...str(prefix+topic),...encode(JSON.stringify(obj))])};
+ const publish=(topic,obj)=>connected&&send(48,[...str(prefix+topic),...encode(JSON.stringify(obj))]);
+ function lost(socket){
+   if(closed||socket!==ws)return;
+   clearTimers();ws=null;connected=false;offline();
+   const delay=Math.min(8000,1000*2**Math.min(failures++,3));retry=setTimeout(start,delay);
+ }
+ function drop(socket){if(closed||socket!==ws)return;lost(socket);try{socket.close()}catch{}}
  function start(){
-   if(closed)return;
-   const socket=ws=new WebSocket("wss://broker.emqx.io:8084/mqtt","mqtt");
-   ws.binaryType="arraybuffer";
-   deadline=setTimeout(()=>socket.close(),10000);
-   ws.onopen=()=>send(16,[...str("MQTT"),4,2,0,40,...str("so"+uid().slice(0,20))]);
-   ws.onmessage=e=>{
-     const bytes=new Uint8Array(e.data);
+   if(closed||ws)return;clearTimeout(retry);retry=0;
+   let socket;
+   try{socket=ws=new WebSocket("wss://broker.emqx.io:8084/mqtt","mqtt");}
+   catch{offline();retry=setTimeout(start,Math.min(8000,1000*2**Math.min(failures++,3)));return;}
+   socket.binaryType="arraybuffer";lastInbound=Date.now();
+   deadline=setTimeout(()=>drop(socket),10000);
+   socket.onopen=()=>send(16,[...str("MQTT"),4,2,0,40,...str("so"+uid().slice(0,20))],socket);
+   socket.onmessage=e=>{
+     if(closed||socket!==ws)return;
+     const bytes=new Uint8Array(e.data);lastInbound=Date.now();
      for(let i=0;i<bytes.length;){
        const kind=bytes[i++]>>4;let n=0,f=1,d;
        do{if(i>=bytes.length||f>2097152)return;d=bytes[i++];n+=(d&127)*f;f*=128}while(d&128);
        const end=i+n;if(end>bytes.length)return;
-       if(kind===2&&bytes[i+1]===0)send(130,[0,1,...topics.flatMap(t=>[...str(prefix+t),0])]);
-       if(kind===9&&!connected){
-         clearTimeout(deadline);connected=true;
-         heartbeat=setInterval(()=>send(192,[]),15000);ready(publish);
+       if(kind===2){
+         if(n!==2||bytes[i+1]!==0){drop(socket);return;}
+         send(130,[0,1,...topics.flatMap(t=>[...str(prefix+t),0])],socket);
        }
-       if(kind===3&&n<50000){
+       if(kind===9&&!connected){
+         if(n<3||bytes[i]!==0||bytes[i+1]!==1||bytes.slice(i+2,end).some(v=>v>2)){drop(socket);return;}
+         clearTimeout(deadline);deadline=0;connected=true;failures=0;
+         heartbeat=setInterval(()=>{if(Date.now()-lastInbound>30000){drop(socket);return;}send(192,[],socket)},10000);ready(publish);
+       }
+       if(connected&&kind===3&&n<50000&&n>=2){
          const len=bytes[i]*256+bytes[i+1],decoder=new TextDecoder();
-         const topic=decoder.decode(bytes.slice(i+2,i+2+len)).slice(prefix.length);
-         try{const msg=JSON.parse(decoder.decode(bytes.slice(i+2+len,end)));
-           if(msg&&typeof msg==="object")Promise.resolve(handle(topic,msg,publish)).catch(()=>{});
-         }catch{}
+         if(len>n-2){i=end;continue;}
+         const full=decoder.decode(bytes.slice(i+2,i+2+len));
+         if(full.startsWith(prefix)){const topic=full.slice(prefix.length);
+           if(topics.includes(topic))try{const msg=JSON.parse(decoder.decode(bytes.slice(i+2+len,end)));
+             if(msg&&typeof msg==="object")Promise.resolve(handle(topic,msg,publish)).catch(()=>{});
+           }catch{}}
        }
        i=end;
      }
    };
-   ws.onclose=()=>{clearInterval(heartbeat);clearTimeout(deadline);connected=false;
-     if(!closed){offline();retry=setTimeout(start,5000)}};
+   socket.onerror=()=>drop(socket);
+   socket.onclose=()=>lost(socket);
  }
  start();
- return {publish,stop(){closed=true;clearTimeout(retry);clearTimeout(deadline);clearInterval(heartbeat);ws?.close()}};
+ return {publish,reconnect(){if(!closed&&!ws){clearTimeout(retry);retry=0;start()}},stop(){closed=true;clearTimers();connected=false;const socket=ws;ws=null;try{socket?.close()}catch{}}};
 }
 function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  const create=q("create"),grid=box.querySelector(".sl59Grid"),list=grid.firstElementChild,footer=box.querySelector(".sl59Foot");
@@ -1032,7 +1049,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
    if(document.body.classList.contains("peerRoom")){if(bus)stop();state="active";show();status("Прямая связь · комната");return}
    if(bus){show();return}
    state="connecting";status("Подключаемся к общему списку…","wait");show();
-   expire=setInterval(show,4000);
+   expire=setInterval(()=>{show();if(state==="ready")sendFind?.()},6500);
    bus=broker(["list"],send=>{
      sendFind=()=>send("find",{});state="ready";status("Онлайн · прямые комнаты P2P");sendFind();show()
    },(_,m)=>{
@@ -1054,7 +1071,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
    if(!/^[A-Z0-9]{6,16}$/.test(code)){q("status").textContent="Введи код комнаты (6–16 букв или цифр).";q("code").focus();return}
    if(!q("name").value.trim()){q("status").textContent="Сначала введи свой ник.";q("name").focus();return}
    const lookup=()=>{
-     if(state==="offline")return false;
+     if(state!=="ready")return false;
      const found=[...entries.values()].filter(m=>Date.now()-m.at<=26000&&m.cfg.code===code);
      if(!found.length)return false;
      if(found.length>1){q("status").textContent="Найдено несколько комнат с этим кодом. Выбери нужную из списка.";return true}
@@ -1062,8 +1079,9 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
      launch({join:m.id,pub:m.pub,cfg:m.cfg});return true;
    };
    if(lookup())return;
-   clearTimeout(joinDelay);const gen=++joinGeneration;q("status").textContent="Ищем комнату…";scan();sendFind?.();
-   joinDelay=setTimeout(()=>{if(gen!==joinGeneration||!box.open||!active())return;if(!lookup())q("status").textContent=state==="offline"?"Не удалось обновить список. Попроси приглашение.":"Комната не найдена. Проверь код или попроси приглашение у друга."},1500);
+   clearTimeout(joinDelay);const gen=++joinGeneration,until=Date.now()+12000;q("status").textContent="Ищем комнату…";scan();bus?.reconnect();sendFind?.();
+   const poll=()=>{if(gen!==joinGeneration||!box.open||!active())return;if(lookup())return;if(Date.now()>=until){q("status").textContent=state!=="ready"?"Не удалось связаться со списком. Войдите по приглашению.":"Комната не найдена. Проверь код или попроси приглашение у друга.";return;}sendFind?.();joinDelay=setTimeout(poll,1200)};
+   joinDelay=setTimeout(poll,700);
  });
  q("modeFilter").addEventListener("change",()=>{if(active())show()},{signal:lifetime.signal});
  choose(!cfg||!!cfg.p2p);
@@ -1079,6 +1097,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  function valid(c){return c&&c.protocol===7&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
+   clearTimeout(joinDelay);joinGeneration++;
    try{
      if(!window.RTCPeerConnection)throw Error("Нужен браузер с WebRTC");
      if(!q("name").value.trim()){q("name").focus();throw Error("Введите имя вверху")}
@@ -1121,10 +1140,10 @@ function connect(c,sample,receive,gone){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
   let hostSampled=false,announce=()=>{},publicKey="",joinedPeer=false,closed=false,pending,guest,timer,waiting=0;
-  const JOIN_MS=35000; let signalTimer,signalStage="Поиск комнаты";
+  const JOIN_MS=45000; let signalTimer,signalStage="Поиск комнаты";
   const peers=new Set(),root=document.createElement("div");
   root.style.cssText="position:fixed;right:10px;top:10px;z-index:2147483646;max-width:94vw;pointer-events:auto;font:14px system-ui;color:#eefaff";
-  root.innerHTML=`<style>body:not(:has(#pause:not([hidden]))) #peerBox:has(section[hidden]){display:none!important} #peerBox section[hidden]{display:none!important} body.peerRoom #sl89Voice,body.peerRoom #sl89VoiceQuick{display:none!important}
+  root.innerHTML=`<style>body:not(:has(#pause:not([hidden]))) #peerBox{display:none!important} #peerBox section[hidden]{display:none!important} body.peerRoom #sl89Voice,body.peerRoom #sl89VoiceQuick{display:none!important}
   #peerBox button,#peerBox textarea{font:inherit;color:inherit;background:#20384b;border:1px solid #65918e;border-radius:8px;padding:9px;touch-action:manipulation;cursor:pointer}
   #peerBox textarea{width:100%;box-sizing:border-box;user-select:text;touch-action:auto}
   #peerBox section{width:min(350px,82vw);background:#0d1d2bfa;padding:14px;border:1px solid #679f96;border-radius:14px;max-height:70vh;overflow:auto;touch-action:pan-y}
@@ -1137,7 +1156,11 @@ function connect(c,sample,receive,gone){
   const el=k=>root.querySelector(k),[out,input]=root.querySelectorAll("textarea"),status=el("p"),section=el("section");
   const say=s=>status.textContent=s;
   for(const event of ["keydown","keyup","pointerdown","touchstart","click"])root.addEventListener(event,e=>e.stopPropagation());
-  section.hidden=host&&isPublic;el("#peerToggle").onclick=()=>section.hidden=!section.hidden;
+  section.hidden=!!isPublic;el("#peerToggle").onclick=()=>section.hidden=!section.hidden;
+  // Absolutely no automatic overlay while driving; close invitations on resume.
+  const pauseElement=document.getElementById("pause");
+  const pauseObserver=pauseElement?new MutationObserver(()=>{if(pauseElement.hidden)section.hidden=true;}):null;
+  pauseObserver?.observe(pauseElement,{attributes:true,attributeFilter:["hidden"]});
   el("#peerLeave").onclick=()=>gone("Вы вышли из P2P");
   el("#peerCopy").onclick=async()=>{if(!out.value)return;out.select();try{await navigator.clipboard.writeText(out.value);say(host?"Отправьте приглашение другу и дождитесь ответа":"Отправьте ответ ведущему")}catch{say("Код выделен. Скопируйте вручную")}};
   function remove(p){
@@ -1276,13 +1299,13 @@ function connect(c,sample,receive,gone){
           const o=unpack(await auth.read(m),"answer");await applySignal(p,o);
 
         }
-      },()=>{say("Список недоступен. Используйте «Новое приглашение».");section.hidden=false});
+      },()=>{say("Связь со списком потеряна. Переподключаемся… При необходимости создайте приглашение.")});
       announce=advertise;
       signalTimer=setInterval(()=>{if(!closed)for(const p of peers)sendOffer(p).catch(()=>{})},3500);
     }else{
       const target=c.p2p;
       say("Запрашиваем подключение…");signalStage="Ведущий не ответил";
-      let negotiating=false,sending=false;const requestedAt=Date.now();
+      let negotiating=false,sending=false,requestedAt=0;
       const sendGuest=async()=>{
         if(closed||joinedPeer||sending||negotiating)return;
         sending=true;
@@ -1291,7 +1314,7 @@ function connect(c,sample,receive,gone){
           if(answer){
             const wrapped=await auth.wrap(target.pub,answer);
             if(!closed&&!joinedPeer)directory.publish(target.join,{...wrapped,from:id});
-          }else directory.publish(target.join,{from:id,pub:auth.pub,ask:true});
+          }else if(directory.publish(target.join,{from:id,pub:auth.pub,ask:true})&&!requestedAt)requestedAt=Date.now();
         }finally{sending=false}
       };
       directory=broker([id],()=>sendGuest().catch(()=>{}),async(_,m)=>{
@@ -1307,17 +1330,19 @@ function connect(c,sample,receive,gone){
         await sendGuest();
       },()=>{signalStage="Нет связи со списком комнат";say("Список временно недоступен. Повторяем подключение…")});
       signalTimer=setInterval(()=>{
-        if(!guest&&Date.now()-requestedAt>15000&&!closed&&!joinedPeer&&!negotiating){gone("Ведущий не ответил на запрос. Обновите список комнат или попросите приглашение.");return}
+        if(!guest&&requestedAt&&Date.now()-requestedAt>26000&&!closed&&!joinedPeer&&!negotiating){gone("Ведущий не ответил на запрос. Обновите список комнат или попросите приглашение.");return}
         if(guest&&!joinedPeer&&guest.pc.iceConnectionState==="failed"&&guest.pc.iceGatheringState==="complete"&&guest.pc.remoteDescription?.sdp.includes("a=end-of-candidates")){remove(guest);return}
         sendGuest().catch(()=>{});
-      },3000);
+      },2200);
       joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){if(guest)remove(guest);else gone("Соединение не установлено. "+signalStage+". Попробуйте приглашение ведущего.")}},JOIN_MS);
     }
   }
-  if(isPublic)discover().catch(()=>{section.hidden=false;say("Список недоступен. Войдите по приглашению.")});
+  const wakeDirectory=()=>{if(!closed&&(!joinedPeer||host)){directory?.reconnect();if(host)announce();}};
+  window.addEventListener("online",wakeDirectory);window.addEventListener("focus",wakeDirectory);
+  if(isPublic)discover().catch(()=>{say("Список недоступен. Откройте приглашения в паузе.")});
   else prepare();
   return ()=>{
-    closed=true;clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
+    closed=true;pauseObserver?.disconnect();window.removeEventListener("online",wakeDirectory);window.removeEventListener("focus",wakeDirectory);clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
     if(isPublic&&host&&directory)directory.publish("list",{id,pub:publicKey,closed:true});
     directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom");window.dispatchEvent(new Event("so-peer-state"))
   };
