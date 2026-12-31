@@ -884,14 +884,14 @@ function unpack(value,type){
   try{
     if(value.length>32000||!value.trim().startsWith("SO1."))throw Error();
     const o=JSON.parse(atob(value.trim().slice(4)));
-    if(type==="offer"&&o.cfg?.protocol!==4)throw Error();
+    if(type==="offer"&&o.cfg?.protocol!==5)throw Error();
     if(o.type!==type||typeof o.sdp!=="string"||!/^\w{32}$/.test(o.key)||!o.sdp.includes("m=application")||/m=(audio|video)/.test(o.sdp))throw Error();
     return o;
   }catch{throw Error("Проверьте код целиком · "+(type==="offer"?"приглашение":"ответ"))}
 }
 // MQTT 3.1.1 over WSS, clean sessions, QoS 0, no retained messages.
 // Only public listings, anonymous discovery and encrypted handshakes.
-const prefix="severny-okrug/rooms-v4/";
+const prefix="severny-okrug/rooms-v5/";
 const encode=s=>Array.from(new TextEncoder().encode(s));
 const str=s=>{const b=encode(s);return [b.length>>8,b.length&255,...b]};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -1075,7 +1075,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  window.addEventListener("focus",wake,{signal:lifetime.signal});
  document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
  lifetime.signal.addEventListener("abort",stop,{once:true});
- function valid(c){return c&&c.protocol===4&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
+ function valid(c){return c&&c.protocol===5&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
    try{
@@ -1120,6 +1120,7 @@ function connect(c,sample,receive,gone){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
   let hostSampled=false,announce=()=>{},publicKey="",joinedPeer=false,closed=false,pending,guest,timer,waiting=0;
+  const JOIN_MS=35000; let signalTimer,signalStage="Поиск комнаты";
   const peers=new Set(),root=document.createElement("div");
   root.style.cssText="position:fixed;right:10px;top:10px;z-index:2147483646;max-width:94vw;pointer-events:auto;font:14px system-ui;color:#eefaff";
   root.innerHTML=`<style>body:not(:has(#pause:not([hidden]))) #peerBox:has(section[hidden]){display:none!important} #peerBox section[hidden]{display:none!important} body.peerRoom #sl89Voice,body.peerRoom #sl89VoiceQuick{display:none!important}
@@ -1142,7 +1143,7 @@ function connect(c,sample,receive,gone){
     if(!peers.delete(p))return;
     clearTimeout(p.timeout);p.pc.close();local?.drop(p.id);
     if(p===pending)pending=null;
-    if(!closed){announce();if(!host)gone("Не удалось сохранить прямую связь с ведущим. Проверьте сеть");else say("Игрок отключён. Можно создать новое приглашение")}
+    if(!closed){announce();if(!host)gone(joinedPeer?"Прямая связь с ведущим прервалась. Попробуйте войти снова.":"Прямая связь не установлена. "+signalStage+". Проверьте сеть обоих игроков: может потребоваться TURN.");else say("Игрок отключён. Можно создать новое приглашение")}
   }
   function bind(p,ch){
     p.ch=ch;
@@ -1150,7 +1151,7 @@ function connect(c,sample,receive,gone){
       if(!peers.has(p))return;
       clearTimeout(p.timeout);
       if(p===pending)pending=null;
-      joinedPeer=true;if(!host||!p.remote){out.value=input.value="";section.hidden=true}say("Соединение установлено");announce();if(!host)directory?.stop();
+      joinedPeer=true;if(!host){clearTimeout(joinTimeout);clearInterval(signalTimer);}if(!host||!p.remote){out.value=input.value="";section.hidden=true}say("Соединение установлено");announce();if(!host)directory?.stop();
     };
     ch.onclose=()=>remove(p);
     ch.onmessage=e=>{
@@ -1173,9 +1174,9 @@ function connect(c,sample,receive,gone){
     if(!remote&&pending)remove(pending);
     if(peers.size>=max-1)return say("Комната заполнена");
     if(!remote){input.value=out.value="";say("Собираем адреса WebRTC…")}
-    const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-    const p={pc,id:uid(),key:host?uid():c.p2p.key};peers.add(p);if(!remote)pending=p;else{p.remote=remote;p.pub=pub;p.timeout=setTimeout(()=>remove(p),35000)}
-    pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState))remove(p)};
+    const pc=new RTCPeerConnection({iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},{urls:"stun:stun.cloudflare.com:3478"}]});
+    const p={pc,id:uid(),key:host?uid():c.p2p.key};peers.add(p);if(!remote)pending=p;else{p.remote=remote;p.pub=pub;p.timeout=setTimeout(()=>remove(p),JOIN_MS+10000)}
+    pc.onconnectionstatechange=()=>{if(pc.connectionState==="closed"||pc.connectionState==="failed"&&(!isPublic||p.ch?.readyState==="open"||joinedPeer&&!host))remove(p)};
     try{
       if(host)bind(p,pc.createDataChannel("drive"));
       else{
@@ -1183,14 +1184,17 @@ function connect(c,sample,receive,gone){
         await pc.setRemoteDescription({type:"offer",sdp:c.p2p.sdp});
       }
       await pc.setLocalDescription();
+      // Automatic join exchanges updated SDP (including late candidates) periodically.
+      if(isPublic&&remote)return p;
+      if(isPublic&&!host)return p;
       if(pc.iceGatheringState!=="complete")await new Promise(resolve=>{
         const finish=()=>{clearTimeout(t);pc.onicegatheringstatechange=null;resolve()};
-        const t=setTimeout(finish,4500);
+        const t=setTimeout(finish,10000);
         pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")finish()};
       });
-      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:4}});return p}if(pending!==p)return;
+      if(remote){p.offer=pack({type:"offer",sdp:pc.localDescription.sdp,key:p.key,cfg:{code,map,max,weather,traffic,gameMode,mudTime,protocol:5}});return p}if(pending!==p)return;
       const {type,sdp}=pc.localDescription;
-      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:4}:undefined});
+      out.value=pack({type,sdp,key:p.key,cfg:host?{code,map,max,weather,traffic,gameMode,mudTime,protocol:5}:undefined});
       say(host?"Отправьте этот код одному другу. Для следующего создайте новый.":"Отправьте этот ответ ведущему и дождитесь подключения.");
     }catch{if(remote)remove(p);else if(pending===p){remove(p);say("Ошибка WebRTC. Создайте новое приглашение")}}
   }
@@ -1213,49 +1217,106 @@ function connect(c,sample,receive,gone){
     else if(ch.bufferedAmount<16384){ch.send(JSON.stringify(msg));waiting=Date.now()}
   },100);
   let directory,advertTimer,joinTimeout;
+  // The MQTT channel is only for encrypted signalling. No driving snapshots are sent here.
+  const offerCfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:5};
+  function currentSignal(p){
+    const d=p.pc.localDescription;if(!d)return null;
+    return pack({type:d.type,sdp:d.sdp,key:p.key,cfg:host?offerCfg:undefined});
+  }
+  function sdpCandidates(sdp){
+    const mid=/^a=mid:([^\r\n]+)$/m.exec(sdp)?.[1]?.trim()||"0";
+    return [...new Set(sdp.split(/\r?\n/).filter(x=>x.startsWith("a=candidate:")).map(x=>x.slice(2)))].slice(0,64).map(candidate=>({candidate,sdpMid:mid,sdpMLineIndex:0}));
+  }
+  async function applySignal(p,o){
+    if(!peers.has(p)||p.key!==o.key||p.applying)return;
+    p.applying=true;
+    try{
+      const pc=p.pc;
+      if(!pc.remoteDescription){
+        await pc.setRemoteDescription({type:o.type,sdp:o.sdp});
+        p.remoteICE=new Set(sdpCandidates(o.sdp).map(x=>x.candidate));
+      }else{
+        // Refuse to mix candidates from a different negotiation.
+        const ufrag=x=>/^a=ice-ufrag:([^\r\n]+)$/m.exec(x)?.[1];
+        if(ufrag(pc.remoteDescription.sdp)!==ufrag(o.sdp))return;
+        if(!p.remoteICE)p.remoteICE=new Set(sdpCandidates(pc.remoteDescription.sdp).map(x=>x.candidate));
+        for(const candidate of sdpCandidates(o.sdp)){
+          if(p.remoteICE.has(candidate.candidate)||p.remoteICE.size>=64)continue;
+          try{await pc.addIceCandidate(candidate);p.remoteICE.add(candidate.candidate)}catch{}
+        }
+      }
+    }finally{p.applying=false}
+  }
   async function discover(){
     const auth=await identity();publicKey=auth.pub;if(closed)return;
-    const cfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:4};
+    const cfg=offerCfg;
     if(host){
       let lastAd=0;
       const count=()=>1+[...peers].filter(p=>p.ch?.readyState==="open").length;
       const advertise=()=>{lastAd=Date.now();directory.publish("list",{id,pub:auth.pub,cfg,count:count()})};
+      const sendOffer=async p=>{
+        if(!p.remote||p.ch?.readyState==="open"||!peers.has(p)||p.signalBusy)return;
+        const offer=currentSignal(p);if(!offer)return;
+        p.signalBusy=true;
+        try{const msg=await auth.wrap(p.pub,offer);if(!closed&&peers.has(p))directory.publish(p.remote,msg)}finally{p.signalBusy=false}
+      };
       directory=broker(["find",id],()=>{
         say("Комната в общем списке. Друзья могут войти через «Онлайн».");
         advertise();clearInterval(advertTimer);advertTimer=setInterval(advertise,8500);
+        for(const p of peers)sendOffer(p).catch(()=>{});
       },async(topic,m,send)=>{
         if(topic==="find"){if(Date.now()-lastAd>650)advertise();return}
         if(!/^[a-f0-9]{32}$/.test(m.from)||typeof m.pub!=="string"||m.pub.length!==88)return;
-        if(m.ask){
-          if(peers.size>=max-1||[...peers].some(p=>p.remote===m.from))return;
-          const p=await prepare(m.from,m.pub);
-          if(p?.offer)send(m.from,await auth.wrap(m.pub,p.offer));
-        }else{
-          const p=[...peers].find(p=>p.remote===m.from&&p.pub===m.pub);
-          if(!p||p.pc.remoteDescription)return;
-          const o=unpack(await auth.read(m),"answer");
-          if(p.key===o.key)await p.pc.setRemoteDescription({type:"answer",sdp:o.sdp});
+        let p=[...peers].find(p=>p.remote===m.from&&p.pub===m.pub);
+        if(m.ask===true){
+          if(!p){if(peers.size>=max-1||[...peers].some(p=>p.remote===m.from))return;p=await prepare(m.from,m.pub)}
+          if(p)await sendOffer(p);
+        }else if(p&&p.ch?.readyState!=="open"){
+          const o=unpack(await auth.read(m),"answer");await applySignal(p,o);
+
         }
       },()=>{say("Список недоступен. Используйте «Новое приглашение».");section.hidden=false});
       announce=advertise;
+      signalTimer=setInterval(()=>{if(!closed)for(const p of peers)sendOffer(p).catch(()=>{})},3500);
     }else{
       const target=c.p2p;
-      say("Запрашиваем подключение…");
-      directory=broker([id],send=>send(target.join,{from:id,pub:auth.pub,ask:true}),async(_,m,send)=>{
-        if(m.pub!==target.pub||guest)return;
+      say("Запрашиваем подключение…");signalStage="Ведущий не ответил";
+      let negotiating=false,sending=false;const requestedAt=Date.now();
+      const sendGuest=async()=>{
+        if(closed||joinedPeer||sending||negotiating)return;
+        sending=true;
+        try{
+          const answer=guest&&currentSignal(guest);
+          if(answer){
+            const wrapped=await auth.wrap(target.pub,answer);
+            if(!closed&&!joinedPeer)directory.publish(target.join,{...wrapped,from:id});
+          }else directory.publish(target.join,{from:id,pub:auth.pub,ask:true});
+        }finally{sending=false}
+      };
+      directory=broker([id],()=>sendGuest().catch(()=>{}),async(_,m)=>{
+        if(m.pub!==target.pub||negotiating||joinedPeer)return;
         const offer=unpack(await auth.read(m),"offer");
-        if(offer.cfg.code!==code||offer.cfg.map!==map||offer.cfg.gameMode!==gameMode)return;
-        c.p2p=offer;
-        await prepare();
-        if(out.value){send(target.join,{...await auth.wrap(target.pub,out.value),from:id});out.value="";say("Устанавливаем прямое соединение…")}
-      },()=>say("Список временно недоступен. Попробуйте приглашение ведущего."));
-      joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){gone("Соединение не установлено. Проверьте сеть или попросите приглашение")} },30000);
+        if(offer.cfg.code!==code||offer.cfg.map!==map||offer.cfg.gameMode!==gameMode||negotiating||joinedPeer)return;
+        negotiating=true;
+        try{
+          if(!guest){c.p2p=offer;await prepare();}
+          else await applySignal(guest,offer);
+          if(guest&&peers.has(guest)){signalStage="Адреса обменялись, но WebRTC не соединяется";say("Устанавливаем прямое соединение…")}
+        }finally{negotiating=false}
+        await sendGuest();
+      },()=>{signalStage="Нет связи со списком комнат";say("Список временно недоступен. Повторяем подключение…")});
+      signalTimer=setInterval(()=>{
+        if(!guest&&Date.now()-requestedAt>15000&&!closed&&!joinedPeer&&!negotiating){gone("Ведущий не ответил на запрос. Обновите список комнат или попросите приглашение.");return}
+        if(guest&&!joinedPeer&&guest.pc.iceConnectionState==="failed"&&guest.pc.iceGatheringState==="complete"&&guest.pc.remoteDescription?.sdp.includes("a=end-of-candidates")){remove(guest);return}
+        sendGuest().catch(()=>{});
+      },3000);
+      joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){if(guest)remove(guest);else gone("Соединение не установлено. "+signalStage+". Попробуйте приглашение ведущего.")}},JOIN_MS);
     }
   }
   if(isPublic)discover().catch(()=>{section.hidden=false;say("Список недоступен. Войдите по приглашению.")});
   else prepare();
   return ()=>{
-    closed=true;clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);
+    closed=true;clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
     if(isPublic&&host&&directory)directory.publish("list",{id,pub:publicKey,closed:true});
     directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom");window.dispatchEvent(new Event("so-peer-state"))
   };
