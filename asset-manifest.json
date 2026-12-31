@@ -378,10 +378,10 @@
     "sha256": "2360b6fe8b5a57ac3a80752b3e64bfb9ec71e52da8f7434d76dc203b845c6758",
     "gzip": false
   },
-  "sl200Patch": {
-    "path": "./sl200Patch.gz",
-    "bytes": 3940945,
-    "sha256": "3e71f07a4001fcfed615d902997ed8ae5f3339eb1cdd0fda0a3b03f6ddc30e16",
+  "sl201Patch": {
+    "path": "./sl201Patch.gz",
+    "bytes": 3960691,
+    "sha256": "fbefa101095232e5577717680df62f96c8ae20f830c2ea4d145e412b8f254074",
     "gzip": true
   }
 }
