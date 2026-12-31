@@ -378,10 +378,10 @@
     "sha256": "2360b6fe8b5a57ac3a80752b3e64bfb9ec71e52da8f7434d76dc203b845c6758",
     "gzip": false
   },
-  "sl187Patch": {
-    "path": "./sl187Patch.gz",
-    "bytes": 3671522,
-    "sha256": "72483d3cd0094edbb44e9043ab0f36b1738d93b8711d68eb297472e983c6aeee",
+  "sl188Patch": {
+    "path": "./sl188Patch.gz",
+    "bytes": 3688788,
+    "sha256": "71d2c67bc7d92a694d2d27b657bd01c5ef64f6bf6eaec807998cc7304ed500ba",
     "gzip": true
   }
 }
