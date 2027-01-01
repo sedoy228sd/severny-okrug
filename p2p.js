@@ -985,6 +985,28 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  .slOnlineBox[data-peer] [data-sl-net=mudHistoryWrap],.slOnlineBox[data-peer] [data-sl-net=mudHistoryInfo],
  .slOnlineBox:not([data-peer]) .peerOnly{display:none!important}
  .slOnlineBox .peerOnly{min-width:0}
+ .slOnlineBox[open]{background:radial-gradient(ellipse at 0 0,#153748,transparent 52%),#09131f;border:1px solid #426174;border-radius:18px;box-shadow:0 24px 80px #0009;color-scheme:dark}
+ .slOnlineBox[open] .sl59Header h2{font-size:24px;letter-spacing:-.04em}
+ .slOnlineBox[open] .sl59Connect{background:#050e1980;border:1px solid #ffffff12;border-radius:10px}
+ .slOnlineBox[open] .sl59Connect[data-state=ok]{color:#8cf1d6}
+ .slOnlineBox[open] .sl59Card{border-radius:14px;background:#112334;border-color:#294154;grid-template-columns:minmax(0,1fr)}
+ .slOnlineBox[open] .sl59Card h3{font-size:16px;line-height:1.25}
+ .slOnlineBox[open] .sl59Card h3:before{content:"";display:inline-block;width:4px;height:14px;margin-right:8px;vertical-align:-1px;border-radius:4px;background:#79baff}
+ .slOnlineBox[open] .sl59Card:last-child h3:before{background:#6ae5c4}
+ .slOnlineBox[open] :is(input:not([type=range],[type=checkbox]),select,textarea){background:#091724;border-color:#385166;border-radius:9px;color:#f0f7ff;width:100%;max-width:100%}
+ .slOnlineBox[open] :is(input,select,textarea,button,summary):focus-visible{outline:2px solid #83e9d4;outline-offset:2px}
+ .slOnlineBox[open] input{accent-color:#72e4c6}
+ .slOnlineBox[open] .sl59Rooms:not(:has(button)){align-content:center;text-align:center;background:#07152288;border:1px dashed #456074;border-radius:10px;padding:14px;color:#c1d6e5}
+ .slOnlineBox[open] .sl59Room{background:#0a1928;border-color:#345069;border-radius:10px}
+ .slOnlineBox[open] .sl59Count{background:#1b4050;color:#a5f8e4;padding:4px 7px;border-radius:12px}
+ .slOnlineBox[open] [data-sl-net=join],.slOnlineBox[open] .sl59Primary{font-weight:700;color:#062332;background:#79e4c8;border:0;border-radius:9px;min-height:42px}
+ .slOnlineBox[open] [data-sl-net=join]{background:#93caff}
+ .slOnlineBox[open] :is(.sl59Primary,[data-sl-net=join]):hover:not(:disabled){background:#c1fff1;color:#062332}
+ .slOnlineBox[open] .peerJoinDetails summary{font-size:13px;color:#a8d7ff;font-weight:600;padding:6px 0}
+ .slOnlineBox[open] .sl59Code{grid-template-columns:minmax(0,1fr) auto}
+ .slOnlineBox[data-peer] .sl59Card>h3+small{display:none}
+ .slOnlineBox[open] .sl59Foot [role=status]:not(:empty){padding:10px;border-radius:8px;background:#342918;color:#ffdb9f}
+ @media(max-width:600px){.slOnlineBox[open] .sl59Grid{grid-template-columns:minmax(0,1fr)}.slOnlineBox[open] :is(input,textarea,select){font-size:16px}}
  .slOnlineBox .peerJoinDetails{border-top:1px solid #ffffff17;padding-top:8px;display:grid;gap:6px}
  .slOnlineBox .peerJoinDetails summary{color:#c1d5e4;font-size:12px;cursor:pointer;touch-action:manipulation}
  .slOnlineBox .peerJoinDetails textarea{font:inherit;background:#1a2530;color:#e4ebf3;border:1px solid #46525e;border-radius:7px;box-sizing:border-box;width:100%;margin:7px 0;user-select:text;touch-action:auto;padding:8px;resize:vertical;min-height:44px}
@@ -993,19 +1015,25 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  .slOnlineBox .peerVisibility input[type=checkbox]{width:auto;margin:0;padding:0;appearance:auto}
  .slOnlineBox .peerLegacy{font-size:12px;padding:7px;justify-self:start;background:transparent;color:#aab8c5}
  .slOnlineBox .peerRoomsLive:focus-within{scrollbar-color:#66717d transparent}
- .slOnlineBox .peerOnly[hidden]{display:none!important}
+ .slOnlineBox [hidden]{display:none!important}
  `;
  box.append(style);
+ box.querySelector(".sl59Header small").textContent="Укажи ник и выбери комнату или создай свою";
+ q("code").placeholder="Код комнаты";
+ q("code").closest(".sl59Code").previousElementSibling.textContent="Войти по коду друга";
+ q("code").addEventListener("keydown",e=>{
+   if(e.key==="Enter"&&!e.isComposing){e.preventDefault();e.stopPropagation();q("join").click()}
+ },{signal:lifetime.signal});
  // Preserve both original cards and their responsive layout, using a distinct
  // list container so legacy directory rendering cannot overwrite P2P results.
  const rooms=document.createElement("div");rooms.className="sl59Rooms peerOnly peerRoomsLive";rooms.id="peerRooms";rooms.setAttribute("aria-live","polite");rooms.setAttribute("aria-label","Открытые комнаты P2P");
  q("rooms").after(rooms);
  const info=document.createElement("small");info.className="peerOnly";q("roomInfo").after(info);
  const invite=document.createElement("details");invite.className="peerOnly peerJoinDetails";
- invite.innerHTML='<summary>Вход по приглашению (прямая связь)</summary><small>Если друга нет в списке, попроси у него приглашение.</small><textarea rows="3" id="peerOffer" aria-label="Приглашение P2P" placeholder="Код приглашения от ведущего" spellcheck="false"></textarea><button type="button" class="sl59Primary" id="peerJoin">Войти по приглашению</button>';
+ invite.innerHTML='<summary>Войти по приглашению</summary><small>Вставь длинное приглашение из меню паузы ведущего. Короткий код вводится выше.</small><textarea rows="3" id="peerOffer" aria-label="Приглашение P2P" placeholder="Код приглашения от ведущего" spellcheck="false"></textarea><button type="button" class="sl59Primary" id="peerJoin">Войти по приглашению</button>';
  list.append(invite);
  const options=document.createElement("div");options.className="peerOnly";
- options.innerHTML='<label class="peerVisibility"><input id="peerPublic" type="checkbox" checked> Показывать всем в списке</label><small>Без отметки — только по приглашению. Коды приглашений передавайте лично.</small>';
+ options.innerHTML='<label class="peerVisibility"><input id="peerPublic" type="checkbox" checked> Открытая комната</label><small>Сними галочку, чтобы войти можно было только по приглашению.</small>';
  create.before(options);
  const toggle=document.createElement("button");toggle.type="button";toggle.className="peerLegacy";footer.append(toggle);
  const entries=new Map();let bus,expire,sendFind,joinDelay,refreshDelay,joinGeneration=0,displayKey="",state="idle";
@@ -1064,7 +1092,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
    },()=>{sendFind=null;state="offline";status("Список недоступен · можно войти по приглашению","error");show()});
  }
  function choose(peer){
-   box.toggleAttribute("data-peer",peer);toggle.textContent=peer?"Старые серверные комнаты":"Вернуться к прямым комнатам";
+   box.toggleAttribute("data-peer",peer);toggle.textContent=peer?"Перейти к серверным комнатам":"Вернуться к прямым комнатам";
    if(peer){cancelRefresh();q("refresh").disabled=false;scan()}else{stop();if(box.open)refresh(true)}
  }
  toggle.onclick=()=>choose(!active());
