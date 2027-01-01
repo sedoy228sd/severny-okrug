@@ -1,0 +1,6 @@
+# Character assets
+
+- **Персонаж** — Haruck, [Sketchfab](https://sketchfab.com/3d-models/b977c6a98f9a45da8cbb712c90413989), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Existing game asset; geometry/skin/wardrobe adaptations from FIX75–FIX221 retained.
+- **Anime Girl Casual Outfit | Stylized 3D Character** — agra_aoe ([author profile](https://sketchfab.com/AoG.01)), [Sketchfab](https://sketchfab.com/3d-models/anime-girl-casual-outfit-stylized-3d-character-c9e4a8b3ebdc4677b8ef25a7d59cf038), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adaptations for Severny Okrug: measured humanoid rig, skin weights, elbow/knee helper bones, articulated finger rows, pose retargeting, normalization; original source triangle topology, vertex surface and utilized original texture bytes retained, unused unreferenced UV channels removed. No source textures generated or replaced. The game downloads this adaptation lazily as gzip binary parts; the game credit link appears when selected. Original GLB SHA-256: 5c9efb7162ee5e49b2839a717b5cdd6840116157a9839bb49025636b257b7004.
+
+The included GLTF loader and skeleton utilities are from Three.js r187, MIT license in `THREE-LICENSE.txt`.
