@@ -68,6 +68,8 @@ function state(s,map){
   if(Number.isFinite(s.headPitch))out.headPitch=Math.round(Math.max(-.65,Math.min(.55,s.headPitch))*1000)/1000;
   if(typeof s.bareHands==="boolean")out.bareHands=s.bareHands;
   out.gripProfile=["high","mid","low"].includes(s.gripProfile)?s.gripProfile:"mid";
+  out.returnSlip=!s.walk&&Number.isFinite(s.returnSlip)?Math.round(Math.max(0,Math.min(1,s.returnSlip))*1000)/1000:0;
+  const g=s.gesture226;if(!s.walk&&Array.isArray(g)&&g.length===3&&g.every(Number.isFinite)&&g[0]>=0&&g[0]<=6&&g[1]>=0&&g[1]<=1&&g[2]>=0&&g[2]<=1)out.gesture226=g.map(n=>Math.round(n*1000)/1000);
   const fx=s.fx;
   if(fx&&typeof fx==='object'&&!Array.isArray(fx)&&Array.isArray(fx.wheel)&&fx.wheel.length===4&&Array.isArray(fx.spray)&&fx.spray.length===2){
     const bounded=(n,lo,hi)=>Number.isFinite(n)?Math.round(Math.max(lo,Math.min(hi,n))*1000)/1000:0;

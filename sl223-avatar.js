@@ -219,7 +219,7 @@ function scope(T){
     // wrist and fingers when walking; curl mildly more during a faster stride.
     // Thumb remains palm-bound and the driver grip is exactly unchanged.
     const fingerBend=opts.driver?.58:(.14+.10*gait+.13*run),tipBend=opts.driver?.42:(.12+.065*gait+.10*run);
-    for(const f of fingers){const w=opts.wrists?.find(w=>w.side===f.side),rel=opts.driver&&w?Math.max(0,Math.min(1,w.contact?(Number(w.release)||0):.75)):0;
+    for(const f of fingers){const w=opts.wrists?.find(w=>w.side===f.side),rel=opts.driver?Math.max(0,Math.min(1,w?(w.contact?Math.max(Number(w.release)||0,.40*(Number(w.slip)||0)):.75):.40*(Number(opts.returnSlip)||0))):0;
       f.a.rotation.z=-f.side*(fingerBend*(1-rel)+.15*rel);f.b.rotation.z=-f.side*(tipBend*(1-rel)+.10*rel);}
     // Half-angle helper bones preserve volume through soft elbows and knees.
     for(const h of helpers){

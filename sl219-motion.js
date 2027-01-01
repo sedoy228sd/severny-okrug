@@ -206,13 +206,19 @@ function create(T,bones,root,restY,shadow){
       else if(driver){
         // Measured rim centre, radius and tilt for this specific car. The
         // anatomically limited IK prevents dislocated shoulders on extreme fits.
-        const contact=Number.isFinite(opts.rimAngle)&&window.sl225GripPose?window.sl225GripPose(opts.rimAngle,-l.side,1,true,opts.gripProfile):null;
+        const contact=Number.isFinite(opts.rimAngle)&&window.sl225GripPose?window.sl225GripPose(opts.rimAngle,-l.side,1,true,opts.gripProfile,opts.returnSlip):null;
         const pitch=contact?.pitch??(l.side*a),radius=wheel.r+(contact?.release||0)*.022;
         const wx=l.side*radius*Math.cos(pitch),wy=radius*Math.sin(pitch);
         target.set(wheel.x+wx,wheel.y+wy*Math.cos(wheel.rx),wheel.z-wy*Math.sin(wheel.rx)-(contact?.release||0)*.044);
       }else target.set(l.side*.16,1.015,.28);
+      const gesture=driver&&l.side<0&&!fittedWrist?window.sl226Gesture?.pose(opts.gesture226):null;
+      if(gesture&&opts.gesture226){const contact=Number.isFinite(opts.rimAngle)&&window.sl225GripPose?window.sl225GripPose(opts.rimAngle,1,1,true,opts.gripProfile,opts.returnSlip):null;
+        if(gesture.cig&&gesture.weight<1){const a=Math.max(.30,Math.min(1.10,(contact?.pitch??0)+.48));target.lerp(tmp.set(wheel.x-wheel.r*Math.cos(a)+.045,wheel.y+wheel.r*Math.sin(a)*Math.cos(wheel.rx)-.045,wheel.z-wheel.r*Math.sin(a)*Math.sin(wheel.rx)-.055),1-gesture.weight);}
+        if(gesture.weight>.001){const off=tmp.set(.001,-.060,.095).applyQuaternion(qp.setFromEuler(E.set(...gesture.rot,"XYZ")));target.lerp(tmp.set(-(gesture.offset[0]+off.x)/.81,1.68+(gesture.offset[1]+off.y)/.81,.127-(gesture.offset[2]+off.z)/.81),gesture.weight);}
+      }
       bend.set(l.side*.8,-.55,.1);
       qFoot.setFromEuler(E.set(driver?-.80:-.15,driver?l.side*-.26:l.side*.12,driver?l.side*.14:0,"YXZ"));
+      if(gesture&&gesture.weight>.001)qFoot.slerp(qp.setFromEuler(E.set(-.35,.8,-.5,"YXZ")),gesture.weight);
       const gap=solve(l.a,chestPos,qChest,target,bend,qFoot,fittedWrist?1.42:1.12);
       worstGap=Math.max(worstGap,gap);
     }
