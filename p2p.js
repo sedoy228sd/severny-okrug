@@ -925,63 +925,134 @@ async function identity(){
  }};
 }
 function broker(topics,ready,handle,offline){
- // FIX216: socket-local callbacks, bounded reconnect and heartbeat watchdog.
- let ws=null,closed=false,retry=0,heartbeat=0,deadline=0,connected=false,failures=0,lastInbound=0;
+ // FIX227: an isolated MQTT session. A transient directory problem cannot
+ // tear down the game room; each open phase has its own generous watchdog.
+ let ws=null,closed=false,retry=0,heartbeat=0,deadline=0,connected=false,failures=0,everReady=false;
+ let lastInbound=0,lastTick=0,awaitPing=0,readyAt=0,phase="idle",pending=new Uint8Array(0);
+ const MAX_RX=131072,CONNECT_MS=16000,PHASE_MS=20000,HEART_MS=12000,PING_MS=18000;
  function clearTimers(){clearTimeout(retry);clearInterval(heartbeat);clearTimeout(deadline);retry=heartbeat=deadline=0;}
+ function schedule(reason){
+   if(closed)return;
+   const attempt=++failures,delay=Math.min(12000,750*2**Math.min(attempt-1,4))+Math.floor(Math.random()*250);
+   clearTimeout(retry);retry=setTimeout(start,delay);
+   try{offline?.({reason,everReady,attempt,delay})}catch{}
+ }
+ function lost(socket,reason="socket-closed"){
+   if(closed||socket!==ws)return;
+   if(connected&&Date.now()-readyAt>25000)failures=0;
+   clearTimers();ws=null;connected=false;phase="idle";pending=new Uint8Array(0);awaitPing=0;
+   schedule(reason);
+ }
+ function drop(socket,reason){
+   if(closed||socket!==ws)return;lost(socket,reason);try{socket.close()}catch{}
+ }
  function send(type,bytes,socket=ws){
-   if(closed||socket!==ws||socket?.readyState!==1)return false;
+   if(closed||socket!==ws||!socket)return false;
+   if(socket.readyState!==1){if(socket.readyState>=2)drop(socket,"socket-not-open");return false;}
    let n=bytes.length,h=[type];
    do{const b=n%128;n=Math.floor(n/128);h.push(b+(n?128:0))}while(n);
-   try{socket.send(Uint8Array.from([...h,...bytes]));return true;}catch{try{socket.close()}catch{}return false;}
+   try{socket.send(Uint8Array.from([...h,...bytes]));return true;}catch{drop(socket,"send-failed");return false;}
  }
- const publish=(topic,obj)=>connected&&send(48,[...str(prefix+topic),...encode(JSON.stringify(obj))]);
- function lost(socket){
+ const publish=(topic,obj)=>{
+   if(!connected)return false;
+   try{return send(48,[...str(prefix+topic),...encode(JSON.stringify(obj))])}catch{return false;}
+ };
+ function arm(socket,ms,label){
+   clearTimeout(deadline);deadline=setTimeout(()=>drop(socket,label),ms);
+ }
+ function ping(socket,now=Date.now()){
+   if(!connected||closed||socket!==ws)return;
+   if(socket.readyState!==1){drop(socket,"heartbeat-socket-closed");return;}
+   if(send(192,[],socket))awaitPing=now;
+ }
+ function heart(socket){
+   if(closed||socket!==ws||!connected)return;
+   const now=Date.now(),gap=now-lastTick;lastTick=now;
+   // Timers are heavily throttled on hidden tabs and after a slow frame.
+   // First give the live socket a fresh ping instead of treating a late timer
+   // as packet loss. Only an unanswered ping during normal scheduling fails.
+   if(gap>HEART_MS*1.8){awaitPing=0;ping(socket,now);return;}
+   if(awaitPing&&now-awaitPing>PING_MS){drop(socket,"ping-timeout");return;}
+   if(!awaitPing)ping(socket,now);
+ }
+ function parse(socket,chunk){
    if(closed||socket!==ws)return;
-   clearTimers();ws=null;connected=false;offline();
-   const delay=Math.min(8000,1000*2**Math.min(failures++,3));retry=setTimeout(start,delay);
- }
- function drop(socket){if(closed||socket!==ws)return;lost(socket);try{socket.close()}catch{}}
- function start(){
-   if(closed||ws)return;clearTimeout(retry);retry=0;
-   let socket;
-   try{socket=ws=new WebSocket("wss://broker.emqx.io:8084/mqtt","mqtt");}
-   catch{offline();retry=setTimeout(start,Math.min(8000,1000*2**Math.min(failures++,3)));return;}
-   socket.binaryType="arraybuffer";lastInbound=Date.now();
-   deadline=setTimeout(()=>drop(socket),10000);
-   socket.onopen=()=>send(16,[...str("MQTT"),4,2,0,40,...str("so"+uid().slice(0,20))],socket);
-   socket.onmessage=e=>{
-     if(closed||socket!==ws)return;
-     const bytes=new Uint8Array(e.data);lastInbound=Date.now();
-     for(let i=0;i<bytes.length;){
-       const kind=bytes[i++]>>4;let n=0,f=1,d;
-       do{if(i>=bytes.length||f>2097152)return;d=bytes[i++];n+=(d&127)*f;f*=128}while(d&128);
-       const end=i+n;if(end>bytes.length)return;
-       if(kind===2){
-         if(n!==2||bytes[i+1]!==0){drop(socket);return;}
-         send(130,[0,1,...topics.flatMap(t=>[...str(prefix+t),0])],socket);
-       }
-       if(kind===9&&!connected){
-         if(n<3||bytes[i]!==0||bytes[i+1]!==1||bytes.slice(i+2,end).some(v=>v>2)){drop(socket);return;}
-         clearTimeout(deadline);deadline=0;connected=true;failures=0;
-         heartbeat=setInterval(()=>{if(Date.now()-lastInbound>30000){drop(socket);return;}send(192,[],socket)},10000);ready(publish);
-       }
-       if(connected&&kind===3&&n<50000&&n>=2){
-         const len=bytes[i]*256+bytes[i+1],decoder=new TextDecoder();
-         if(len>n-2){i=end;continue;}
+   if(chunk.length+pending.length>MAX_RX){drop(socket,"oversize-receive");return;}
+   if(pending.length){const joined=new Uint8Array(pending.length+chunk.length);joined.set(pending);joined.set(chunk,pending.length);pending=joined;}
+   else pending=chunk;
+   lastInbound=Date.now();awaitPing=0;
+   let i=0;
+   while(i<pending.length){
+     const start=i,kind=pending[i++]>>4;let n=0,f=1,d,complete=false;
+     for(let k=0;k<4;k++){
+       if(i>=pending.length){i=start;break;}
+       d=pending[i++];n+=(d&127)*f;
+       if(!(d&128)){complete=true;break;}
+       f*=128;
+       if(k===3){drop(socket,"invalid-mqtt-length");return;}
+     }
+     if(!complete)break;
+     const end=i+n;
+     if(n>MAX_RX){drop(socket,"mqtt-packet-too-large");return;}
+     if(end>pending.length){i=start;break;}
+     const bytes=pending;
+     if(kind===2&&phase==="conn"){
+       if(n!==2||bytes[i+1]!==0){drop(socket,"connack-"+(n>=2?bytes[i+1]:"invalid"));return;}
+       phase="sub";
+       if(!send(130,[0,1,...topics.flatMap(t=>[...str(prefix+t),0])],socket)){drop(socket,"subscribe-failed");return;}
+       arm(socket,PHASE_MS,"subscribe-timeout");
+     }else if(kind===9&&phase==="sub"){
+       if(n!==topics.length+2||bytes[i]!==0||bytes[i+1]!==1||bytes.slice(i+2,end).some(v=>v>2)){drop(socket,"subscribe-denied");return;}
+       clearTimeout(deadline);deadline=0;connected=everReady=true;phase="ready";readyAt=lastTick=Date.now();awaitPing=0;
+       heartbeat=setInterval(()=>heart(socket),HEART_MS);
+       try{ready(publish)}catch(e){console.warn("P2P directory ready callback",e)}
+     }else if(connected&&kind===3&&n<50000&&n>=2){
+       const len=bytes[i]*256+bytes[i+1],decoder=new TextDecoder();
+       if(len<=n-2){
          const full=decoder.decode(bytes.slice(i+2,i+2+len));
          if(full.startsWith(prefix)){const topic=full.slice(prefix.length);
-           if(topics.includes(topic))try{const msg=JSON.parse(decoder.decode(bytes.slice(i+2+len,end)));
+           if(topics.includes(topic))try{
+             const msg=JSON.parse(decoder.decode(bytes.slice(i+2+len,end)));
              if(msg&&typeof msg==="object")Promise.resolve(handle(topic,msg,publish)).catch(()=>{});
-           }catch{}}
+           }catch{}
+         }
        }
-       i=end;
      }
+     // PINGRESP and other valid traffic already updated liveness above.
+     i=end;
+     if(closed||socket!==ws)return;
+   }
+   pending=i===pending.length?new Uint8Array(0):pending.slice(i);
+ }
+ function start(){
+   if(closed||ws)return;clearTimeout(retry);retry=0;let socket;
+   try{socket=ws=new WebSocket("wss://broker.emqx.io:8084/mqtt","mqtt");}
+   catch{schedule("websocket-constructor");return;}
+   phase="socket";socket.binaryType="arraybuffer";lastInbound=Date.now();pending=new Uint8Array(0);awaitPing=0;
+   arm(socket,CONNECT_MS,"websocket-timeout");
+   socket.onopen=()=>{
+     if(closed||socket!==ws)return;
+     phase="conn";arm(socket,PHASE_MS,"connack-timeout");
+     // Clean session, unique client ID, sixty-second keepalive. PING every
+     // twelve seconds remains valid and avoids unnecessary disconnects.
+     if(!send(16,[...str("MQTT"),4,2,0,60,...str("so"+uid().slice(0,20))],socket))drop(socket,"connect-send-failed");
    };
-   socket.onerror=()=>drop(socket);
-   socket.onclose=()=>lost(socket);
+   socket.onmessage=e=>{if(socket===ws&&!closed)try{parse(socket,new Uint8Array(e.data))}catch{drop(socket,"invalid-mqtt-frame")}};
+   socket.onerror=()=>drop(socket,"websocket-error");
+   socket.onclose=e=>lost(socket,"websocket-close-"+(e?.code||0));
  }
  start();
- return {publish,reconnect(){if(!closed&&!ws){clearTimeout(retry);retry=0;start()}},stop(){closed=true;clearTimers();connected=false;const socket=ws;ws=null;try{socket?.close()}catch{}}};
+ return {publish,reconnect(){
+   if(closed)return;
+   if(ws&&ws.readyState>=2)drop(ws,"wake-closed-socket");
+   if(!ws){clearTimeout(retry);retry=0;start();}
+   else if(connected&&Date.now()-lastInbound>8000){awaitPing=0;lastTick=Date.now();ping(ws);}
+ },status(){return {phase,connected,everReady,failures,lastInbound};},stop(){
+   closed=true;clearTimers();connected=false;phase="closed";pending=new Uint8Array(0);const socket=ws;ws=null;
+   // Close a confirmed session cleanly; do not generate reconnect callbacks.
+   if(socket?.readyState===1)try{socket.send(new Uint8Array([224,0]));}catch{}
+   try{socket?.close()}catch{}
+ }};
 }
 function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  const create=q("create"),grid=box.querySelector(".sl59Grid"),list=grid.firstElementChild,footer=box.querySelector(".sl59Foot");
@@ -1082,7 +1153,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
      displayKey=signature;
      const focused=rooms.contains(document.activeElement)?document.activeElement?.dataset.peerRoomId:null;
      if(!shown.length){
-       rooms.textContent=state==="connecting"?"Загружаем комнаты…":state==="active"?"Ты уже в комнате.":state==="offline"?"Список временно недоступен.":"Пока нет открытых комнат. Создай свою!";
+       rooms.textContent=state==="connecting"?"Загружаем комнаты…":state==="active"?"Ты уже в комнате.":state==="offline"?"Восстанавливаем список комнат…":"Пока нет открытых комнат. Создай свою!";
        if(entries.size&&filter!=="all")rooms.textContent="Нет комнат в этом режиме. Выбери другой режим.";
      }else{
        rooms.replaceChildren(...shown.map(m=>{const btn=makeRow(m);btn.dataset.peerRoomId=m.id;return btn}));
@@ -1104,7 +1175,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
      if(m.closed){entries.delete(m.id);show();return}
      if(!valid(m.cfg)||!Number.isInteger(m.count)||m.count<1||m.count>m.cfg.max||!entries.has(m.id)&&entries.size>=60)return;
      entries.set(m.id,{id:m.id,pub:m.pub,cfg:{...m.cfg,title:roomTitle(m.cfg.title)},count:m.count,at:Date.now()});show();
-   },()=>{sendFind=null;state="offline";status("Список недоступен · можно войти по приглашению","error");show()});
+   },()=>{sendFind=null;state="offline";status("Связь со списком восстанавливается…","wait");show()});
  }
  function choose(peer){
    box.toggleAttribute("data-peer",peer);toggle.textContent=peer?"Перейти к серверным комнатам":"Вернуться к прямым комнатам";
@@ -1112,7 +1183,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  }
  toggle.onclick=()=>choose(!active());
  const capture=(key,fn)=>q(key).addEventListener("click",e=>{if(!active())return;e.preventDefault();e.stopImmediatePropagation();fn()},{capture:true,signal:lifetime.signal});
- capture("refresh",()=>{if(state==="offline")stop();scan();sendFind?.();show();q("status").textContent="Обновляем список комнат…";clearTimeout(refreshDelay);refreshDelay=setTimeout(()=>{if(q("status").textContent==="Обновляем список комнат…")q("status").textContent=state==="offline"?"Список временно недоступен.":""},1500)});
+ capture("refresh",()=>{scan();bus?.reconnect();sendFind?.();show();q("status").textContent="Обновляем список комнат…";clearTimeout(refreshDelay);refreshDelay=setTimeout(()=>{if(q("status").textContent==="Обновляем список комнат…")q("status").textContent=state==="offline"?"Восстанавливаем список комнат…":""},1500)});
  capture("join",()=>{
    const code=q("code").value.trim().toUpperCase();
    if(!/^[A-Z0-9]{6,16}$/.test(code)){q("status").textContent="Введи код комнаты (6–16 букв или цифр).";q("code").focus();return}
@@ -1136,7 +1207,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  // The mount-time cfg does not change when a player leaves. Live peer-room
  // lifecycle notifications restart discovery even when the dialog is already open.
  window.addEventListener("so-peer-state",scan,{signal:lifetime.signal});
- const wake=()=>{if(document.visibilityState!=="hidden"&&box.open&&active()&&!document.body.classList.contains("peerRoom")){if(state==="offline")stop();scan();sendFind?.();}};
+ const wake=()=>{if(document.visibilityState!=="hidden"&&box.open&&active()&&!document.body.classList.contains("peerRoom")){scan();bus?.reconnect();sendFind?.();}};
  window.addEventListener("online",wake,{signal:lifetime.signal});
  window.addEventListener("focus",wake,{signal:lifetime.signal});
  document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
@@ -1462,7 +1533,7 @@ function connect(c,sample,receive,gone){
     if(host){
       let lastAd=0;
       const count=()=>1+[...peers].filter(p=>p.ch?.readyState==="open").length;
-      const advertise=()=>{lastAd=Date.now();directory.publish("list",{id,pub:auth.pub,cfg,count:count()})};
+      const advertise=()=>{if(closed||!directory?.publish("list",{id,pub:auth.pub,cfg,count:count()}))return false;lastAd=Date.now();return true;};
       const sendOffer=async p=>{
         if(!p.remote||p.ch?.readyState==="open"||!peers.has(p)||p.signalBusy)return;
         const offer=currentSignal(p);if(!offer)return;
@@ -1484,7 +1555,7 @@ function connect(c,sample,receive,gone){
           const o=unpack(await auth.read(m),"answer");await applySignal(p,o);
 
         }
-      },()=>{say("Связь со списком потеряна. Переподключаемся… При необходимости создайте приглашение.")});
+      },info=>{clearInterval(advertTimer);advertTimer=0;lastAd=0;say(info?.everReady?"Комната работает. Список временно переподключается…":"Комната создана. Подключаем её к общему списку…");});
       announce=advertise;
       signalTimer=setInterval(()=>{if(!closed)for(const p of peers)sendOffer(p).catch(()=>{})},3500);
     }else{
@@ -1513,7 +1584,7 @@ function connect(c,sample,receive,gone){
           if(guest&&peers.has(guest)){signalStage="Адреса обменялись, но WebRTC не соединяется";say("Устанавливаем прямое соединение…")}
         }finally{negotiating=false}
         await sendGuest();
-      },()=>{signalStage="Нет связи со списком комнат";say("Список временно недоступен. Повторяем подключение…")});
+      },()=>{if(!guest)requestedAt=0;signalStage="Нет связи со списком комнат";say("Список временно недоступен. Повторяем подключение…")});
       signalTimer=setInterval(()=>{
         if(!guest&&requestedAt&&Date.now()-requestedAt>26000&&!closed&&!joinedPeer&&!negotiating){gone("Ведущий не ответил на запрос. Обновите список комнат или попросите приглашение.");return}
         // A failed direct route is not terminal until the host's automatic
@@ -1524,12 +1595,12 @@ function connect(c,sample,receive,gone){
       joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){if(guest)remove(guest);else gone("Соединение не установлено. "+signalStage+". Попробуйте приглашение ведущего.")}},JOIN_MS);
     }
   }
-  const wakeDirectory=()=>{if(!closed&&(!joinedPeer||host)){directory?.reconnect();if(host)announce();}};
-  window.addEventListener("online",wakeDirectory);window.addEventListener("focus",wakeDirectory);
+  const wakeDirectory=()=>{if(document.visibilityState!=="hidden"&&!closed&&(!joinedPeer||host)){directory?.reconnect();if(host)announce();}};
+  window.addEventListener("online",wakeDirectory);window.addEventListener("focus",wakeDirectory);document.addEventListener("visibilitychange",wakeDirectory);
   if(isPublic)discover().catch(()=>{say("Список недоступен. Откройте приглашения в паузе.")});
   else prepare();
   return ()=>{
-    closed=true;activeRoomTitle="";pauseObserver?.disconnect();window.removeEventListener("online",wakeDirectory);window.removeEventListener("focus",wakeDirectory);clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
+    closed=true;activeRoomTitle="";pauseObserver?.disconnect();window.removeEventListener("online",wakeDirectory);window.removeEventListener("focus",wakeDirectory);document.removeEventListener("visibilitychange",wakeDirectory);clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
     if(isPublic&&host&&directory)directory.publish("list",{id,pub:publicKey,closed:true});
     directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom");window.dispatchEvent(new Event("so-peer-state"))
   };
