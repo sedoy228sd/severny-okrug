@@ -27,10 +27,17 @@ function create(T,bones,root,restY,shadow){
   function local(x,z,theta){const c=Math.cos(theta),s=Math.sin(theta),dx=x-root.position.x,dz=z-root.position.z;return [dx*c-dz*s,dx*s+dz*c];}
   // Two-link analytic IK in model coordinates. The pole identifies the
   // bend direction, so knees always fold forward and elbows bend outward.
-  function solve(index,parentPos,parentQ,target,bend,terminal){
-    const [l1,l2]=lengths[index];
+  function solve(index,parentPos,parentQ,target,bend,terminal,maxStretch=1){
+    let [l1,l2]=lengths[index];
     p0.copy(rest[index]).applyQuaternion(parentQ).add(parentPos);
     axis.copy(target).sub(p0);let dist=axis.length();if(dist<1e-6){axis.copy(sourceDown);dist=1e-6;}else axis.multiplyScalar(1/dist);
+    // The driver and the separately detailed hand model have slightly
+    // different anthropometry. Distribute a small reach adjustment over both
+    // bones instead of tearing the shoulder or the cuff away from the wrist.
+    const stretch=clamp(dist/Math.max(.001,l1+l2-.008),1,maxStretch);
+    bones[index+1].position.copy(rest[index+1]).multiplyScalar(stretch);
+    bones[index+2].position.copy(rest[index+2]).multiplyScalar(stretch);
+    l1*=stretch;l2*=stretch;
     const d=clamp(dist,Math.abs(l1-l2)+.002,l1+l2-.002);
     pole.copy(bend).addScaledVector(axis,-bend.dot(axis));
     if(pole.lengthSq()<1e-7)pole.set(1,0,0).addScaledVector(axis,-axis.x);
@@ -49,7 +56,7 @@ function create(T,bones,root,restY,shadow){
       qp.multiply(q2);
       bones[index+2].quaternion.copy(inv.copy(qp).invert().multiply(terminal));
     }
-    return d;
+    return Math.abs(dist-d);
   }
   const target=V(),bend=V(),chestPos=V();
   function groundAt(x,z,theta,fn){if(typeof fn!=="function")return 0;const [wx,wz]=basis(x,z,theta),y=fn(wx,-wz);return Number.isFinite(y)?clamp(y-root.position.y,-.28,.28):0;}
@@ -124,6 +131,7 @@ function create(T,bones,root,restY,shadow){
       bend.set(.10*l.side,.03,1);
       qFoot.setFromEuler(E.set(l.pitch, l.side*.045*(1-run*.7), l.roll,"YXZ"));
       solve(l.h,pelvis.position,pelvis.quaternion,target,bend,qFoot);
+      bones[l.a+1].position.copy(rest[l.a+1]);bones[l.a+2].position.copy(rest[l.a+2]);
       const q=(p/tau+l.offset)%1;
       const swing=Math.sin(q*tau-.17)+.13*Math.sin(2*q*tau+.3);
       // Relaxed hands hang beside the thighs; opposite arm/leg timing,
@@ -161,7 +169,9 @@ function create(T,bones,root,restY,shadow){
     seatYaw=mix(seatYaw,yaw,1-Math.exp(-dt*13));seatPitch=mix(seatPitch,pitch,1-Math.exp(-dt*13));
     const fitted=driver&&opts.wheel&&[opts.wheel.x,opts.wheel.y,opts.wheel.z,opts.wheel.radius].every(Number.isFinite)?opts.wheel:null;
     const wheel=fitted?{x:clamp(fitted.x,-.20,.20),y:clamp(fitted.y,1.0,1.50),z:clamp(fitted.z,.28,.72),r:clamp(fitted.radius,.16,.32),rx:clamp(Number(fitted.rx)||0,-.70,.70)}:{x:0,y:1.23,z:.43,r:.225,rx:-.38};
-    const reachLean=driver?ramp(.43,.72,wheel.z)*.22:0;
+    const wristTargets=driver&&Array.isArray(opts.wrists)&&opts.wrists.length===2?opts.wrists:null;
+    const deep=wristTargets?Math.max(...wristTargets.map(w=>Number(w.z)||0)):wheel.z;
+    const reachLean=driver?ramp(.40,.80,deep)*.30:0;
     pelvis.position.set(0,restY-.012,reachLean*.16);pelvis.rotation.set(-.09+reachLean*.35,0,.006*breath,"YXZ");
     torso.rotation.set(-.085+reachLean,seatYaw*.08,.005*breath,"YXZ");
     chest.rotation.set(.045+.009*breath+reachLean*.35,seatYaw*.11,0,"YXZ");
@@ -176,9 +186,13 @@ function create(T,bones,root,restY,shadow){
     chestPos.copy(rest[1]).applyQuaternion(pelvis.quaternion).add(pelvis.position);
     qChest.copy(pelvis.quaternion).multiply(torso.quaternion);
     chestPos.add(tmp.copy(rest[2]).applyQuaternion(qChest));qChest.multiply(chest.quaternion);
+    let worstGap=0;
     for(const l of legs){
       const steer=clamp(Number(opts.steer)||0,-1,1), a=steer*.65;
-      if(driver){
+      const wrist=wristTargets?.find(w=>w.side===l.side);
+      const fittedWrist=!!wrist&&[wrist.x,wrist.y,wrist.z].every(Number.isFinite);
+      if(fittedWrist)target.set(wrist.x,wrist.y,wrist.z);
+      else if(driver){
         // Measured rim centre, radius and tilt for this specific car. The
         // anatomically limited IK prevents dislocated shoulders on extreme fits.
         const wx=l.side*wheel.r*Math.cos(a),wy=l.side*wheel.r*Math.sin(a);
@@ -186,8 +200,10 @@ function create(T,bones,root,restY,shadow){
       }else target.set(l.side*.16,1.015,.28);
       bend.set(l.side*.8,-.55,.1);
       qFoot.setFromEuler(E.set(driver?-.80:-.15,driver?l.side*-.26:l.side*.12,driver?l.side*.14:0,"YXZ"));
-      solve(l.a,chestPos,qChest,target,bend,qFoot);
+      const gap=solve(l.a,chestPos,qChest,target,bend,qFoot,fittedWrist?1.42:1.12);
+      worstGap=Math.max(worstGap,gap);
     }
+    return worstGap;
   }
   function reapply(now){if(seated)sit(now,lastOptions);else poseWalk(now,1/60,lastOptions);}
   return {walk,sit,reapply,resetContact,snapshot:()=>({mode:seated?"seated":"walk",speed,phase,turn,headYaw:seated?seatYaw:headYaw,headPitch:seated?seatPitch:headPitch,contact,feet:legs.map(l=>[l.footX,l.footY,l.footZ])})};
