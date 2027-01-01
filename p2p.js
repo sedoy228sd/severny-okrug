@@ -59,6 +59,10 @@ function state(s,map){
   }
   if(Number.isFinite(s.walkSpeed))out.walkSpeed=Math.max(0,Math.min(3.8,s.walkSpeed));
   if(Number.isFinite(s.walkHeading))out.walkHeading=Math.atan2(Math.sin(s.walkHeading),Math.cos(s.walkHeading));
+  // Optional visual-only head pose is compatible with older room protocol 7.
+  if(Number.isFinite(s.headYaw))out.headYaw=Math.round(Math.max(-1.45,Math.min(1.45,s.headYaw))*1000)/1000;
+  if(Number.isFinite(s.headPitch))out.headPitch=Math.round(Math.max(-.65,Math.min(.55,s.headPitch))*1000)/1000;
+  if(typeof s.bareHands==="boolean")out.bareHands=s.bareHands;
   const fx=s.fx;
   if(fx&&typeof fx==='object'&&!Array.isArray(fx)&&Array.isArray(fx.wheel)&&fx.wheel.length===4&&Array.isArray(fx.spray)&&fx.spray.length===2){
     const bounded=(n,lo,hi)=>Number.isFinite(n)?Math.round(Math.max(lo,Math.min(hi,n))*1000)/1000:0;
