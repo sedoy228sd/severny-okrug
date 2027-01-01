@@ -5,7 +5,13 @@ const files={"map":["map.00.gzpart","map.01.gzpart","map.02.gzpart","map.03.gzpa
 const expected={map:"e99a28af7141f12d0ab3b69d02f1ad30851de42a8892d63e81e7f74de6a4a955",grid:"ce4c1ec771fffe1e064db626f1af519b53d1ad42e5c50f4bd3331c95fdd7d9ec"}; // filled by packer
 async function binary(parts,signal,hash){
  const chunks=await Promise.all(parts.map(async name=>{const r=await fetch(ROOT+name,{signal});if(!r.ok)throw Error('HTTP '+r.status+' '+name);return r.arrayBuffer()}));
- const stream=new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'));
+ const stream=new ReadableStream({
+  pull(controller){
+   if(signal.aborted)return controller.error(signal.reason||Error('Отменено'));
+   if(!chunks.length)return controller.close();
+   controller.enqueue(new Uint8Array(chunks.shift()));
+  }
+ }).pipeThrough(new DecompressionStream('gzip'));
  const b=await new Response(stream).arrayBuffer();const actual=[...new Uint8Array(await crypto.subtle.digest("SHA-256",b))].map(x=>x.toString(16).padStart(2,"0")).join("");if(actual!==hash)throw Error("Повреждён файл карты");return b;
 }
 function grid(buffer){
