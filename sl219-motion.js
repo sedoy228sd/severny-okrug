@@ -60,17 +60,23 @@ function create(T,bones,root,restY,shadow){
   }
   const target=V(),bend=V(),chestPos=V();
   function groundAt(x,z,theta,fn){if(typeof fn!=="function")return 0;const [wx,wz]=basis(x,z,theta),y=fn(wx,-wz);return Number.isFinite(y)?clamp(y-root.position.y,-.28,.28):0;}
+  // FIX224: consistent stride distance, a narrower track and upright stance.
+  // Half-stride and phase cadence share one definition; no running-in-place.
+  function gaitShape(speed){
+    const gait=ramp(.025,.55,speed),run=ramp(2.1,3.5,speed);
+    return {gait,run,stance:.62-.15*run,half:(.355+.110*run)*gait};
+  }
   // Art-directed contact poses: heel strike, heel-to-toe loading,
   // toe-off, knee lift and extension. The distance phase is independent of FPS.
   function feet(dt,gait,run,stance,theta,opts){
-    const cycle=phase/tau,half=(.33+.13*run)*gait,move=opts.position!==false,ground=opts.ground;
+    const cycle=phase/tau,half=gaitShape(speed).half,move=opts.position!==false,ground=opts.ground;
     contact=0;
     for(const l of legs){
       const q=(cycle+l.offset)%1,isStance=q<stance,k=isStance?q/stance:(q-stance)/(1-stance);
       const sw=smooth(k),swing=isStance?0:Math.sin(Math.PI*k);
-      const x=l.side*mix(.145,.118,run*gait)+turn*(isStance?-.012:.025*swing);
+      const x=l.side*mix(.125,.108,run*gait)+turn*(isStance?-.008:.019*swing);
       const z=(isStance?1-2*k:-1+2*sw)*half;
-      const lift=isStance?0:(.10+.14*run)*Math.pow(Math.max(0,swing),1.45)*gait;
+      const lift=isStance?0:(.068+.122*run)*Math.pow(Math.max(0,swing),1.35)*gait;
       let lx=x,lz=z;
       const locking=gait>.25&&move&&Math.abs(turn)<2.6;
       if(isStance&&locking){
@@ -89,7 +95,7 @@ function create(T,bones,root,restY,shadow){
       l.wasStance=isStance&&locking;
       const gy=groundAt(lx,lz,theta,ground);
       l.ground=mix(l.ground,gy,1-Math.exp(-dt*22));
-      const heel=isStance?(-.18*Math.exp(-k*10)+.30*ramp(.62,1,k)):(.25*(1-sw)-.18*sw);
+      const heel=isStance?(-.12*Math.exp(-k*10)+.23*ramp(.64,1,k)):(.21*(1-sw)-.12*sw);
       // The terrain normal is sampled only for a foreground actor.
       let terrainPitch=0,terrainRoll=0;
       if(opts.detailed&&ground){
@@ -98,47 +104,52 @@ function create(T,bones,root,restY,shadow){
       }
       l.pitch=mix(l.pitch,clamp(terrainPitch+heel*gait,-.55,.55),1-Math.exp(-dt*27));
       l.roll=mix(l.roll,clamp(terrainRoll,-.32,.32),1-Math.exp(-dt*20));
-      l.footX=lx;l.footZ=lz;l.footY=Math.max(.055,rest[l.h].y+rest[l.h+1].y+rest[l.h+2].y+restY)+l.ground+lift;
+      l.footX=lx;l.footZ=lz;l.footY=Math.max(.055,rest[l.h].y+rest[l.h+1].y+rest[l.h+2].y+restY)+l.ground+lift+(isStance?Math.abs(heel)*.095*gait:0);
     }
   }
   function poseWalk(now,dt,opts){
-    const gait=ramp(.025,.55,speed),run=ramp(2.1,3.5,speed),stance=.61-.19*run;
+    const {gait,run,stance}=gaitShape(speed);
     const p=phase,breath=Math.sin(now*.00215),shift=Math.sin(now*.00072),idle=1-gait,lean=clamp(turn*.045,-.16,.16);
     feet(dt,gait,run,stance,root.rotation.y+Math.PI,opts);
     // Weight moves over the supporting leg; the pelvis and shoulder girdle
     // counter-rotate, while the head maintains a stable look direction.
     const support=Math.cos(p),step=Math.sin(p);
     const floor=(legs[0].ground+legs[1].ground)*.5;
-    pelvis.position.set(.015*shift*idle+.038*support*gait,restY-.022*idle-(.072+.055*run)*gait+(.5-.5*Math.cos(2*p))*(.027+.027*run)*gait+floor+.004*breath*idle,.006*breath*idle+.022*run*gait);
-    pelvis.rotation.set(.04+.075*run*gait,.085*step*gait+.020*shift*idle,.035*support*gait+lean*.35+.016*shift*idle,"YXZ");
-    torso.rotation.set(.015+.077*run*gait+.013*breath*idle,-.060*step*gait+headYaw*.09,-.022*support*gait+lean*.40,"YXZ");
-    chest.rotation.set(.008+.040*run*gait+.009*breath,-.085*step*gait+headYaw*.18,-.025*support*gait+lean*.25,"YXZ");
-    head.rotation.set(-headPitch-.07*run*gait-.015*breath,headYaw*.73+.022*step*gait,-.016*support*gait-lean*.45,"YXZ");
+    // Do not permanently crouch: stand near anatomical rest height and lower
+    // only as far as the currently planted ankle requires. Dynamic reach
+    // below determines rise and fall through the stride.
+    pelvis.position.set(.008*shift*idle+.023*support*gait,
+      restY-.003*idle+.008*gait+.003*breath*idle-.035*run*gait+floor,
+      .003*breath*idle+.010*run*gait);
+    pelvis.rotation.set(.010+.050*run*gait,.061*step*gait+.012*shift*idle,.020*support*gait+lean*.28+.009*shift*idle,"YXZ");
+    torso.rotation.set(.005+.065*run*gait+.009*breath*idle,-.049*step*gait+headYaw*.09,-.012*support*gait+lean*.35,"YXZ");
+    chest.rotation.set(.004+.028*run*gait+.006*breath,-.062*step*gait+headYaw*.18,-.016*support*gait+lean*.20,"YXZ");
+    head.rotation.set(-headPitch-.045*run*gait-.008*breath,headYaw*.73+.016*step*gait,-.010*support*gait-lean*.35,"YXZ");
     // Lower the hips just enough to keep the support leg in reach, so
     // heel contact survives abrupt slope and step-length changes.
     let extension=0;
     for(const l of legs){
       p0.copy(rest[l.h]).applyQuaternion(pelvis.quaternion).add(pelvis.position);
-      const dy=p0.y-l.footY,dx=p0.x-l.footX,dz=p0.z-l.footZ,L=lengths[l.h][0]+lengths[l.h][1]-.008;
+      const dy=p0.y-l.footY,dx=p0.x-l.footX,dz=p0.z-l.footZ,L=lengths[l.h][0]+lengths[l.h][1]-.006;
       const allowed=Math.sqrt(Math.max(.08,L*L-dx*dx-dz*dz));
       extension=Math.max(extension,dy-allowed);
     }
-    pelvis.position.y-=Math.min(.105,Math.max(0,extension));
+    pelvis.position.y-=Math.min(.24+.025*run,Math.max(0,extension));
     // Solve the legs from actual foot targets; a planted foot stays in
     // world space as the body advances instead of skating across the road.
     for(const l of legs){
       target.set(l.footX,l.footY,l.footZ);
-      bend.set(.10*l.side,.03,1);
+      bend.set(.025*l.side,0,1);
       qFoot.setFromEuler(E.set(l.pitch, l.side*.045*(1-run*.7), l.roll,"YXZ"));
       solve(l.h,pelvis.position,pelvis.quaternion,target,bend,qFoot);
       bones[l.a+1].position.copy(rest[l.a+1]);bones[l.a+2].position.copy(rest[l.a+2]);
       const q=(p/tau+l.offset)%1;
-      const swing=Math.sin(q*tau-.17)+.13*Math.sin(2*q*tau+.3);
+      const swing=Math.cos(q*tau+.09)+.09*Math.sin(2*q*tau+.3);
       // Relaxed hands hang beside the thighs; opposite arm/leg timing,
       // independent shoulder elevation, elbow follow-through and wrist twist.
-      bones[l.a].rotation.set(-swing*(.30+.30*run)*gait-.035*idle+.048*lean, l.side*(.055+.04*run*gait)+.035*step*gait,-l.side*(.425-.055*run*gait+.024*support*gait+.020*breath*idle),"YXZ");
-      bones[l.a+1].rotation.set(-(.14+.68*run*gait+.21*Math.max(0,-swing)*gait+.045*shift*idle*l.side),.035*l.side,.025*l.side,"YXZ");
-      bones[l.a+2].rotation.set(.035+.055*swing*gait-.020*breath*idle,.045*l.side+.07*swing*gait,.035*l.side*idle,"YXZ");
+      bones[l.a].rotation.set(swing*(.34+.31*run)*gait-.025*idle+.040*lean, l.side*(.028+.045*run*gait)+.025*step*gait,-l.side*(.435-.040*run*gait+.012*support*gait+.012*breath*idle),"YXZ");
+      bones[l.a+1].rotation.set(-(.19+.62*run*gait+.27*Math.max(0,-swing)*gait+.043*shift*idle*l.side),.02*l.side,.018*l.side,"YXZ");
+      bones[l.a+2].rotation.set(.027+.072*swing*gait-.015*breath*idle,.025*l.side+.045*swing*gait,.024*l.side*idle,"YXZ");
     }
     shadow.visible=true;shadow.scale.y=.74+.18*gait;
   }
@@ -154,7 +165,7 @@ function create(T,bones,root,restY,shadow){
     const pivot=targetSpeed<.08?Math.min(.48,Math.abs(turn)*.15):0;
     speed=mix(speed,Math.max(targetSpeed,pivot),1-Math.exp(-dt*(targetSpeed<speed?13:8)));
     if(targetSpeed===0&&pivot===0&&speed<.025){speed=0;for(const l of legs){l.anchor=null;l.wasStance=false;l.swingOffsetX=l.swingOffsetZ=0;}}
-    const run=ramp(2.1,3.5,speed),stance=.61-.19*run,stride=.66+.26*run;
+    const {stance,half}=gaitShape(speed),stride=Math.max(.16,2*half);
     const strideTravel=opts.position===false||!hasPosition?speed*dt:Math.min(.75,travelled)+pivot*dt;
     phase=(phase+tau*strideTravel*stance/stride)%tau;
     headYaw=mix(headYaw,clamp(Number(opts.yaw)||0,-1.05,1.05),1-Math.exp(-dt*10));
@@ -195,8 +206,10 @@ function create(T,bones,root,restY,shadow){
       else if(driver){
         // Measured rim centre, radius and tilt for this specific car. The
         // anatomically limited IK prevents dislocated shoulders on extreme fits.
-        const wx=l.side*wheel.r*Math.cos(a),wy=l.side*wheel.r*Math.sin(a);
-        target.set(wheel.x+wx,wheel.y+wy*Math.cos(wheel.rx),wheel.z-wy*Math.sin(wheel.rx));
+        const contact=Number.isFinite(opts.rimAngle)&&window.sl225GripPose?window.sl225GripPose(opts.rimAngle,-l.side,1,true,opts.gripProfile):null;
+        const pitch=contact?.pitch??(l.side*a),radius=wheel.r+(contact?.release||0)*.022;
+        const wx=l.side*radius*Math.cos(pitch),wy=radius*Math.sin(pitch);
+        target.set(wheel.x+wx,wheel.y+wy*Math.cos(wheel.rx),wheel.z-wy*Math.sin(wheel.rx)-(contact?.release||0)*.044);
       }else target.set(l.side*.16,1.015,.28);
       bend.set(l.side*.8,-.55,.1);
       qFoot.setFromEuler(E.set(driver?-.80:-.15,driver?l.side*-.26:l.side*.12,driver?l.side*.14:0,"YXZ"));
@@ -208,5 +221,5 @@ function create(T,bones,root,restY,shadow){
   function reapply(now){if(seated)sit(now,lastOptions);else poseWalk(now,1/60,lastOptions);}
   return {walk,sit,reapply,resetContact,snapshot:()=>({mode:seated?"seated":"walk",speed,phase,turn,headYaw:seated?seatYaw:headYaw,headPitch:seated?seatPitch:headPitch,contact,feet:legs.map(l=>[l.footX,l.footY,l.footZ])})};
 }
-window.sl219Motion={create,version:219};
+window.sl219Motion={create,version:224};
 })();

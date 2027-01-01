@@ -102,7 +102,10 @@ function scope(T){
   });
   model.add(instance);item.refs++;item.at=Date.now();
   const p0=new T.Vector3(),p1=new T.Vector3(),p2=new T.Vector3(),axis=new T.Vector3(),pole=new T.Vector3(),target=new T.Vector3(),bend=new T.Vector3(),tmp=new T.Vector3(),restDir=new T.Vector3(),goalDir=new T.Vector3(),worldRot=new T.Quaternion(),delta=new T.Quaternion();
-  let wristGap=0;
+  let wristGap=0,walkBlend=0,previousWalkNow=null;
+  const gripPalm=new T.Vector3(),gripInward=new T.Vector3(),gripX=new T.Vector3(),gripY=new T.Vector3(),gripZ=new T.Vector3(),gripMatrix=new T.Matrix4(),gripWorld=new T.Quaternion();
+  const walkAngles=[0,0],walkFront=new T.Vector3(),walkUpper=new T.Vector3(),walkLower=new T.Vector3(),walkPole=new T.Vector3(),walkForwardPole=new T.Vector3(),walkDesired=new T.Vector3();
+  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   function setDirection(b,current,goal){
     delta.setFromUnitVectors(current.normalize(),goal.normalize());b.getWorldQuaternion(worldRot);worldRot.premultiply(delta);
     b.parent.getWorldQuaternion(parentQ);b.quaternion.copy(inv.copy(parentQ).invert().multiply(worldRot));b.updateWorldMatrix(false,true);
@@ -130,7 +133,60 @@ function scope(T){
     elbow.getWorldPosition(p1);hand.getWorldPosition(p2);
     setDirection(elbow,restDir.copy(p2).sub(p1),goalDir.copy(p0).addScaledVector(axis,d).sub(p1));
     hand.parent.getWorldQuaternion(parentQ);hand.quaternion.copy(inv.copy(parentQ).invert().multiply(targets[i+2]));hand.updateWorldMatrix(false,true);
+    // Align the actual anime hand's authored local X finger row toward the
+    // rim contact. Its -Y curl axis faces inward across the rim cross-section,
+    // so fingers close around the wheel rather than hanging at a broken angle.
+    // The procedural wrist target remains exact; changing orientation cannot
+    // move the wrist, and off-wheel gear/brake reaches retain the old pose.
+    if(w?.contact&&[w.px,w.py,w.pz,w.nx,w.ny,w.nz].every(Number.isFinite)){
+      model.localToWorld(gripPalm.set(w.px,w.py,w.pz));
+      model.localToWorld(gripInward.set(w.px+w.nx,w.py+w.ny,w.pz+w.nz)).sub(gripPalm);
+      hand.getWorldPosition(p2);
+      gripX.copy(gripPalm).sub(p2).multiplyScalar(i===4?1:-1);
+      if(gripX.lengthSq()>1e-8&&gripInward.lengthSq()>1e-8){
+        gripX.normalize();gripY.copy(gripInward).negate().addScaledVector(gripX,gripInward.dot(gripX));
+        if(gripY.lengthSq()>1e-6){
+          gripY.normalize();gripZ.crossVectors(gripX,gripY).normalize();gripY.crossVectors(gripZ,gripX).normalize();
+          gripWorld.setFromRotationMatrix(gripMatrix.makeBasis(gripX,gripY,gripZ));
+          hand.parent.getWorldQuaternion(parentQ);hand.quaternion.copy(inv.copy(parentQ).invert().multiply(gripWorld));hand.updateWorldMatrix(false,true);
+        }
+      }
+    }
     arm.getWorldQuaternion(targets[i]);elbow.getWorldQuaternion(targets[i+1]);hand.getWorldPosition(p2);wristGap=Math.max(wristGap,p2.distanceTo(target));
+  }
+  // The native T-pose arm has nearly collinear forearm and upper arm
+  // joints. Even a moving shoulder could look mechanically straight in this
+  // skin, especially on remote players. Preserve the canonical shoulder swing
+  // and gently enforce an anatomically relaxed *forward* elbow bend using the
+  // actual model segments. This is not a second gait or a second swing phase.
+  // A walking wrist follows its newly flexed forearm and retains the canonical
+  // local wrist pose; the seated reach/hand contacts are untouched.
+  function walkingArm(i,gait,run){
+    const arm=nodes[i],elbow=nodes[i+1],hand=nodes[i+2];
+    arm.getWorldPosition(p0);elbow.getWorldPosition(p1);hand.getWorldPosition(p2);
+    walkUpper.copy(p1).sub(p0).normalize();walkLower.copy(p2).sub(p1).normalize();
+    walkFront.set(0,0,1).applyQuaternion(refRotation);
+    const originalAngle=Math.acos(clamp(walkUpper.dot(walkLower),-1,1));
+    const forwardSwing=clamp(walkUpper.dot(walkFront),0,1);
+    const minimum=.17+(.17+.14*forwardSwing)*gait+.27*run;
+    // Keep the canonical controller's independent forearm follow-through when
+    // it already bends naturally. No additional shoulder movement is added.
+    walkForwardPole.copy(walkFront).addScaledVector(walkUpper,-walkFront.dot(walkUpper));
+    if(walkForwardPole.lengthSq()<1e-6)walkForwardPole.set(0,-1,0).addScaledVector(walkUpper,walkUpper.y);
+    if(walkForwardPole.lengthSq()<1e-6)return;
+    walkForwardPole.normalize();
+    walkPole.copy(walkLower).addScaledVector(walkUpper,-walkLower.dot(walkUpper));
+    if(walkPole.lengthSq()<1e-6)walkPole.copy(walkForwardPole);
+    else walkPole.normalize();
+    const polarity=walkPole.dot(walkForwardPole);
+    const angle=clamp(Math.max(originalAngle,minimum),minimum,1.35);
+    if(originalAngle+1e-5<minimum||polarity<.15||originalAngle>1.35){
+      if(polarity<.15){walkPole.addScaledVector(walkForwardPole,Math.max(0,.75-polarity));if(walkPole.lengthSq()<1e-6)walkPole.copy(walkForwardPole);walkPole.normalize();}
+      walkDesired.copy(walkUpper).multiplyScalar(Math.cos(angle)).addScaledVector(walkPole,Math.sin(angle));
+      setDirection(elbow,walkLower,walkDesired);
+      elbow.getWorldQuaternion(targets[i+1]);hand.getWorldQuaternion(targets[i+2]);
+    }
+    walkAngles[i===4?0:1]=angle;
   }
   function pose(opts={}){
     if(!instance.parent)return;
@@ -151,9 +207,20 @@ function scope(T){
     }
     wristGap=0;model.updateWorldMatrix(true,true);
     if(opts.driver){reach(4,opts);reach(7,opts);}
-    // Finger rows are measured in the original model's own T pose. Bend toward the
-    // palm while driving, relax for walking/passenger. Thumb remains palm-bound.
-    for(const f of fingers){f.a.rotation.z=-f.side*(opts.driver?.58:.13);f.b.rotation.z=-f.side*(opts.driver?.42:.12);}
+    let gait=0,run=0;
+    if(opts.walk===true){
+      const now=Number(opts.now)||0,dt=previousWalkNow===null?1/60:clamp((now-previousWalkNow)/1000,0,.12);previousWalkNow=now;
+      walkBlend+=(clamp(Number(opts.speed)||0,0,3.8)-walkBlend)*(1-Math.exp(-dt*10));
+      gait=clamp((walkBlend-.05)/.65,0,1);gait=gait*gait*(3-2*gait);
+      run=clamp((walkBlend-2.1)/1.4,0,1);run=run*run*(3-2*run);
+      walkingArm(4,gait,run);walkingArm(7,gait,run);
+    }else{walkBlend=0;previousWalkNow=null;walkAngles[0]=walkAngles[1]=0;}
+    // Finger rows are measured in the original model's own T pose. Relax the
+    // wrist and fingers when walking; curl mildly more during a faster stride.
+    // Thumb remains palm-bound and the driver grip is exactly unchanged.
+    const fingerBend=opts.driver?.58:(.14+.10*gait+.13*run),tipBend=opts.driver?.42:(.12+.065*gait+.10*run);
+    for(const f of fingers){const w=opts.wrists?.find(w=>w.side===f.side),rel=opts.driver&&w?Math.max(0,Math.min(1,w.contact?(Number(w.release)||0):.75)):0;
+      f.a.rotation.z=-f.side*(fingerBend*(1-rel)+.15*rel);f.b.rotation.z=-f.side*(tipBend*(1-rel)+.10*rel);}
     // Half-angle helper bones preserve volume through soft elbows and knees.
     for(const h of helpers){
       h.node.parent.getWorldQuaternion(parentQ);q.copy(targets[h.a]).slerp(targets[h.b],.5);
@@ -161,7 +228,7 @@ function scope(T){
     }
   }
   function dispose(){instance.removeFromParent();for(const s of ownedS)s?.dispose?.();for(const m of ownedM)m.dispose();item.refs=Math.max(0,item.refs-1);item.at=Date.now();prune();}
-  return {instance,pose,dispose,get wristGap(){return wristGap},triangles:item.value.triangles,parts:item.value.meshes};
+  return {instance,pose,dispose,get wristGap(){return wristGap},get walkAngles(){return walkAngles.slice()},triangles:item.value.triangles,parts:item.value.meshes};
  }
  function wrap(root,id){
    id=clean(id);root.userData.sl223Id=id;if(id===stock.id)return root;
@@ -181,10 +248,10 @@ function scope(T){
       }).catch(e=>{if(dead)return;failed=true;retry=Date.now()+5000;original.load(()=>{if(dead)return;const callback=readyCallback;readyCallback=null;callback?.()});console.warn("Персонаж "+id,e.message);}).finally(()=>pending=false);
     },
     setLOD(near){original.setLOD(near);},color(v){original.color(v);},
-    animate(now,speed,opts){original.animate(now,speed,opts);alternate?.pose();},
+    animate(now,speed,opts){original.animate(now,speed,opts);alternate?.pose({walk:true,now,speed});},
     seat(now,opts){const gap=original.seat(now,opts);alternate?.pose(opts);return alternate?Infinity:gap;},
     dispose(){if(dead)return;dead=true;readyCallback=null;alternate?.dispose();alternate=null;original.dispose();},
-    snapshot:()=>({...original.snapshot(),id,ready:ctrl.loaded,parts:alternate?.parts||original.snapshot().parts,triangles:alternate?.triangles||null,fallback:failed&&original.loaded,nativeWristGap:alternate?.wristGap??null})
+    snapshot:()=>({...original.snapshot(),id,ready:ctrl.loaded,parts:alternate?.parts||original.snapshot().parts,triangles:alternate?.triangles||null,fallback:failed&&original.loaded,nativeWristGap:alternate?.wristGap??null,nativeWalkAngles:alternate?.walkAngles??null})
    };
    root.userData.sl75=ctrl;return root;
  }

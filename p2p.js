@@ -67,6 +67,7 @@ function state(s,map){
   if(Number.isFinite(s.headYaw))out.headYaw=Math.round(Math.max(-1.45,Math.min(1.45,s.headYaw))*1000)/1000;
   if(Number.isFinite(s.headPitch))out.headPitch=Math.round(Math.max(-.65,Math.min(.55,s.headPitch))*1000)/1000;
   if(typeof s.bareHands==="boolean")out.bareHands=s.bareHands;
+  out.gripProfile=["high","mid","low"].includes(s.gripProfile)?s.gripProfile:"mid";
   const fx=s.fx;
   if(fx&&typeof fx==='object'&&!Array.isArray(fx)&&Array.isArray(fx.wheel)&&fx.wheel.length===4&&Array.isArray(fx.spray)&&fx.spray.length===2){
     const bounded=(n,lo,hi)=>Number.isFinite(n)?Math.round(Math.max(lo,Math.min(hi,n))*1000)/1000:0;
@@ -1181,6 +1182,50 @@ function sl207WireReceive(peer,msg){
  if(q.next<total)return null;
  peer.wire207=null;return JSON.parse(q.chunks.join(''));
 }
+// FIX224: only fetch short-lived TURN ICE credentials after the direct route
+// fails. Provider API secrets stay exclusively on the private relay.
+const sl224Stun=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},{urls:"stun:stun.cloudflare.com:3478"}];
+let sl224TurnRequest,sl224TurnUntil=0;
+function sl224TurnServers(){
+  if(sl224TurnRequest&&Date.now()<sl224TurnUntil)return sl224TurnRequest;
+  sl224TurnUntil=Date.now()+30000;
+  sl224TurnRequest=(async()=>{
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+    try{
+      const response=await fetch("https://relay-severnyokrugrebric.onreza.app/api/turn",{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",signal:controller.signal});
+      if(!response.ok||Number(response.headers.get("content-length"))>16384)return [];
+      const raw=await response.text();if(raw.length>16384)return [];
+      const {iceServers}=JSON.parse(raw),relay=[];
+      if(!Array.isArray(iceServers))return [];
+      for(const item of iceServers.slice(0,8)){
+        if(!item||typeof item!=="object")continue;
+        const {urls,username,credential}=item;
+        if(!Array.isArray(urls)||typeof username!=="string"||!username||username.length>2048||typeof credential!=="string"||!credential||credential.length>2048)continue;
+        const valid=[...new Set(urls.slice(0,8).filter(url=>typeof url==="string"&&/^turns?:turn\.cloudflare\.com:(3478|5349|443|80)\?transport=(udp|tcp)$/.test(url)))];
+        if(valid.length)relay.push({urls:valid,username,credential});
+      }
+      if(relay.length)sl224TurnUntil=Date.now()+300000;
+      return relay;
+    }catch{return []}finally{clearTimeout(timer)}
+  })();
+  return sl224TurnRequest;
+}
+// Manual invitations can signal one hidden restart without asking a player to
+// paste another offer. The high-entropy invitation key is not sent to MQTT;
+// separate domain-separated SHA256 hashes derive topic ID and AES-GCM key.
+async function sl224PrivateCipher(secret){
+  if(!/^[a-f0-9]{32}$/.test(secret))throw Error("Unsupported private invitation");
+  const enc=new TextEncoder(),digest=async tag=>crypto.subtle.digest("SHA-256",enc.encode(tag+secret));
+  const topic=[...new Uint8Array(await digest("severny-ice-topic-v1:"))].map(n=>n.toString(16).padStart(2,"0")).join("");
+  const key=await crypto.subtle.importKey("raw",await digest("severny-ice-key-v1:"),{name:"AES-GCM"},false,["encrypt","decrypt"]);
+  return {topic,async wrap(role,s){
+    const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(role)},key,enc.encode(s));
+    return {iv:b64(iv),data:b64(data)};
+  },async read(role,m){
+    if(typeof m?.data!=="string"||m.data.length>46000||typeof m.iv!=="string"||m.iv.length!==16)throw Error();
+    return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un64(m.iv),additionalData:enc.encode(role)},key,un64(m.data)));
+  }};
+}
 function connect(c,sample,receive,gone){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost||!!c.p2p.privateHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
@@ -1216,15 +1261,15 @@ function connect(c,sample,receive,gone){
   el("#peerCopy").onclick=async()=>{if(!out.value)return;out.select();try{await navigator.clipboard.writeText(out.value);say(host?"Отправьте приглашение другу и дождитесь ответа":"Отправьте ответ ведущему")}catch{say("Код выделен. Скопируйте вручную")}};
   function remove(p){
     if(!peers.delete(p))return;
-    clearTimeout(p.timeout);p.pc.close();local?.drop(p.id);
+    clearTimeout(p.timeout);clearTimeout(p.signalSoon);clearTimeout(p.turnTimer);clearInterval(p.privateSignalTimer);p.privateBus?.stop();p.pc.close();local?.drop(p.id);
     if(p===pending)pending=null;
-    if(!closed){announce();if(!host)gone(joinedPeer?"Прямая связь с ведущим прервалась. Попробуйте войти снова.":"Прямая связь не установлена. "+signalStage+". Проверьте сеть обоих игроков: может потребоваться TURN.");else say("Игрок отключён. Можно создать новое приглашение")}
+    if(!closed){announce();if(!host)gone(joinedPeer?"Прямая связь с ведущим прервалась. Попробуйте войти снова.":"Связь не установлена. "+signalStage+". Проверьте сеть обоих игроков и попробуйте снова.");else say("Игрок отключён. Можно создать новое приглашение")}
   }
   function bind(p,ch){
     p.ch=ch;
     ch.onopen=()=>{
       if(!peers.has(p))return;
-      clearTimeout(p.timeout);
+      clearTimeout(p.timeout);clearTimeout(p.signalSoon);clearTimeout(p.turnTimer);clearInterval(p.privateSignalTimer);p.privateBus?.stop();p.privateBus=null;
       if(p===pending)pending=null;
       joinedPeer=true;if(!host){clearTimeout(joinTimeout);clearInterval(signalTimer);}if(!host||!p.remote){out.value=input.value="";section.hidden=true}say("Соединение установлено");announce();if(!host)directory?.stop();
     };
@@ -1245,17 +1290,85 @@ function connect(c,sample,receive,gone){
       }catch{remove(p)}
     };
   }
-  async function prepare(remote=null,pub=null){
+  const isDirectConnected=p=>p.ch?.readyState==="open"||["connected","completed"].includes(p.pc.iceConnectionState)||p.pc.connectionState==="connected";
+  function signalSoon(p){
+    clearTimeout(p.signalSoon);p.signalSoon=setTimeout(()=>{
+      if(!closed&&peers.has(p)&&p.ch?.readyState!=="open")Promise.resolve(p.sendSignal?.(p)).catch(()=>{});
+    },100);
+  }
+  function armDirectFallback(p){
+    if(closed||!peers.has(p)||p.iceRound||isDirectConnected(p)||p.turnAttempted)return;
+    clearTimeout(p.turnTimer);
+    // The host starts this after receiving the initial answer. The guest
+    // never mints credentials until a genuine host restart offer arrives.
+    p.turnTimer=setTimeout(()=>{if(!isDirectConnected(p)&&peers.has(p)&&!closed){if(host)beginTurn(p).catch(()=>{});else if(!isPublic)openPrivateSignal(p).catch(()=>{});}},8000);
+  }
+  async function openPrivateSignal(p){
+    if(isPublic||p.privateBus||p.privateStarting||!peers.has(p)||closed||isDirectConnected(p))return;
+    p.privateStarting=true;
+    try{
+      const cipher=await sl224PrivateCipher(p.key);if(closed||!peers.has(p)||isDirectConnected(p))return;
+      const role=host?"host":"guest",other=host?"guest":"host",ownTopic="ice-private/"+cipher.topic+"/"+role,otherTopic="ice-private/"+cipher.topic+"/"+other;
+      p.sendSignal=async()=>{
+        if(closed||!peers.has(p)||isDirectConnected(p)||p.privateBusy||!p.privateBus)return;
+        const data=currentSignal(p);
+        // Guest announces readiness (no SDP/secrets in plaintext) while
+        // waiting for the failed host to initiate the single restart.
+        const message=p.iceRound===1&&data?data:(!host?"READY":null);
+        if(!message)return;
+        p.privateBusy=true;
+        try{const packet=await cipher.wrap(role,message);if(!closed&&peers.has(p)&&!isDirectConnected(p))p.privateBus?.publish(ownTopic,packet);}finally{p.privateBusy=false;}
+      };
+      p.privateBus=broker([otherTopic],()=>p.sendSignal().catch(()=>{}),async(_,m)=>{
+        if(closed||!peers.has(p)||isDirectConnected(p))return;
+        const decoded=await cipher.read(other,m);
+        if(host&&decoded==="READY"){p.privateReady=true;if(!p.turnAttempted)beginTurn(p).catch(()=>{});return;}
+        const o=unpack(decoded,host?"answer":"offer");
+        if(o.iceRound!==1)return;
+        await applySignal(p,o);await p.sendSignal();
+      },()=>{});
+      p.privateSignalTimer=setInterval(()=>p.sendSignal().catch(()=>{}),1700);
+    }catch{}finally{p.privateStarting=false}
+  }
+  async function beginTurn(p){
+    if(!host||closed||!peers.has(p)||!p.pc.remoteDescription||isDirectConnected(p)||p.turnAttempted)return;
+    if(!isPublic&&!p.privateReady){await openPrivateSignal(p);return;}
+    p.turnAttempted=true;
+    const relay=await sl224TurnServers();
+    if(!relay.length||closed||!peers.has(p)||isDirectConnected(p))return;
+    const pc=p.pc;
+    // Direct-first: normal ICE policy is 'all', even on the restart. If the
+    // browser finds a usable direct candidate now, it may still use it.
+    p.restarting=true;
+    try{
+      pc.setConfiguration({iceServers:[...sl224Stun,...relay]});
+      await pc.setLocalDescription(await pc.createOffer({iceRestart:true}));
+      if(!closed&&peers.has(p)){p.iceRound=1;p.remoteICE=null;}
+    }catch{return}finally{p.restarting=false}
+    await p.sendSignal?.(p);
+  }
+  async function prepare(remote=null,pub=null,sendSignal=null){
     if(!remote&&pending)remove(pending);
     if(peers.size>=max-1)return say("Комната заполнена");
     if(!remote){input.value=out.value="";say("Собираем адреса WebRTC…")}
-    const pc=new RTCPeerConnection({iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},{urls:"stun:stun.cloudflare.com:3478"}]});
-    const p={pc,id:uid(),key:host?uid():c.p2p.key};peers.add(p);if(!remote)pending=p;else{p.remote=remote;p.pub=pub;p.timeout=setTimeout(()=>remove(p),JOIN_MS+10000)}
-    pc.onconnectionstatechange=()=>{if(pc.connectionState==="closed"||pc.connectionState==="failed"&&(!isPublic||p.ch?.readyState==="open"||joinedPeer&&!host))remove(p)};
+    const pc=new RTCPeerConnection({iceServers:sl224Stun});
+    const p={pc,id:uid(),key:host?uid():c.p2p.key,iceRound:0,sendSignal};peers.add(p);if(!remote)pending=p;else{p.remote=remote;p.pub=pub;p.timeout=setTimeout(()=>remove(p),JOIN_MS+10000)}
+    pc.onicecandidate=()=>signalSoon(p);
+    const checkIce=()=>{
+      if(!peers.has(p)||closed)return;
+      if(isDirectConnected(p)){clearTimeout(p.turnTimer);clearInterval(p.privateSignalTimer);p.privateBus?.stop();p.privateBus=null;return;}
+      if(pc.iceConnectionState==="failed"||pc.connectionState==="failed"){
+        if(host){if(!p.iceRound)beginTurn(p).catch(()=>{});}
+        else if(!isPublic&&!p.iceRound){if(!p.timeout)p.timeout=setTimeout(()=>{if(!isDirectConnected(p))remove(p)},45000);openPrivateSignal(p).catch(()=>{});}
+      }
+    };
+    pc.oniceconnectionstatechange=checkIce;
+    pc.onconnectionstatechange=()=>{if(pc.connectionState==="closed"||pc.connectionState==="failed"&&(p.ch?.readyState==="open"||joinedPeer&&!host))remove(p);else checkIce()};
     try{
       if(host)bind(p,pc.createDataChannel("drive"));
       else{
         guest=p;pc.ondatachannel=e=>bind(p,e.channel);
+        if(c.p2p.iceRound===1){p.iceRound=1;const relay=await sl224TurnServers();if(closed||!peers.has(p))return;if(relay.length)try{pc.setConfiguration({iceServers:[...sl224Stun,...relay]})}catch{}}
         await pc.setRemoteDescription({type:"offer",sdp:c.p2p.sdp});
       }
       await pc.setLocalDescription();
@@ -1271,6 +1384,10 @@ function connect(c,sample,receive,gone){
       const {type,sdp}=pc.localDescription;
       out.value=pack({type,sdp,key:p.key,cfg:host?offerCfg:undefined});
       say(host?"Отправьте этот код одному другу. Для следующего создайте новый.":"Отправьте этот ответ ведущему и дождитесь подключения.");
+      // No TURN request yet. For private manual joins, the guest listens
+      // after direct ICE has had time to connect; the host only does so
+      // after the initial answer is accepted and its direct timer expires.
+      if(!host&&!isPublic)armDirectFallback(p);
     }catch{if(remote)remove(p);else if(pending===p){remove(p);say("Ошибка WebRTC. Создайте новое приглашение")}}
   }
   el("#peerNew").onclick=()=>prepare();
@@ -1278,8 +1395,8 @@ function connect(c,sample,receive,gone){
     try{
       const answer=unpack(input.value,"answer"),p=pending;
       if(!p||p.key!==answer.key)throw Error("Ответ от другого приглашения");
-      await p.pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
-      say("Соединяемся…");p.timeout=setTimeout(()=>{if(pending===p)remove(p)},30000);
+      await applySignal(p,answer);
+      say("Соединяемся…");p.timeout=setTimeout(()=>{if(pending===p)remove(p)},45000);
     }catch(e){say(e.message)}
   };
   timer=setInterval(()=>{
@@ -1294,21 +1411,37 @@ function connect(c,sample,receive,gone){
   let directory,advertTimer,joinTimeout;
   // The MQTT channel is only for encrypted signalling. No driving snapshots are sent here.
   function currentSignal(p){
-    const d=p.pc.localDescription;if(!d)return null;
-    return pack({type:d.type,sdp:d.sdp,key:p.key,cfg:host?offerCfg:undefined});
+    const d=p.pc.localDescription;if(!d||p.restarting)return null;
+    return pack({type:d.type,sdp:d.sdp,key:p.key,cfg:host?offerCfg:undefined,...(p.iceRound===1?{iceRound:1}:{})});
   }
   function sdpCandidates(sdp){
     const mid=/^a=mid:([^\r\n]+)$/m.exec(sdp)?.[1]?.trim()||"0";
     return [...new Set(sdp.split(/\r?\n/).filter(x=>x.startsWith("a=candidate:")).map(x=>x.slice(2)))].slice(0,64).map(candidate=>({candidate,sdpMid:mid,sdpMLineIndex:0}));
   }
   async function applySignal(p,o){
-    if(!peers.has(p)||p.key!==o.key||p.applying)return;
+    if(!peers.has(p)||p.key!==o.key||p.applying||p.restarting)return;
+    if(o.iceRound!==undefined&&o.iceRound!==1&&o.iceRound!==0)return;
+    const round=o.iceRound===1?1:0;
+    if(host&&round!==p.iceRound||!host&&round<p.iceRound)return;
+    if(!host&&round>p.iceRound&&isDirectConnected(p))return;
     p.applying=true;
     try{
       const pc=p.pc;
-      if(!pc.remoteDescription){
+      if(!host&&round>p.iceRound){
+        if(o.type!=="offer")return;
+        p.restarting=true;
+        try{
+          const relay=await sl224TurnServers();
+          if(closed||!peers.has(p)||isDirectConnected(p))return;
+          if(relay.length)try{pc.setConfiguration({iceServers:[...sl224Stun,...relay]})}catch{}
+          await pc.setRemoteDescription({type:"offer",sdp:o.sdp});
+          p.remoteICE=new Set(sdpCandidates(o.sdp).map(x=>x.candidate));
+          await pc.setLocalDescription();p.iceRound=1;
+        }finally{p.restarting=false}
+      }else if(!pc.remoteDescription||(host&&round===1&&pc.signalingState==="have-local-offer")){
         await pc.setRemoteDescription({type:o.type,sdp:o.sdp});
         p.remoteICE=new Set(sdpCandidates(o.sdp).map(x=>x.candidate));
+        if(host&&round===0)armDirectFallback(p);
       }else{
         // Refuse to mix candidates from a different negotiation.
         const ufrag=x=>/^a=ice-ufrag:([^\r\n]+)$/m.exec(x)?.[1];
@@ -1343,7 +1476,7 @@ function connect(c,sample,receive,gone){
         if(!/^[a-f0-9]{32}$/.test(m.from)||typeof m.pub!=="string"||m.pub.length!==88)return;
         let p=[...peers].find(p=>p.remote===m.from&&p.pub===m.pub);
         if(m.ask===true){
-          if(!p){if(peers.size>=max-1||[...peers].some(p=>p.remote===m.from))return;p=await prepare(m.from,m.pub)}
+          if(!p){if(peers.size>=max-1||[...peers].some(p=>p.remote===m.from))return;p=await prepare(m.from,m.pub,sendOffer)}
           if(p)await sendOffer(p);
         }else if(p&&p.ch?.readyState!=="open"){
           const o=unpack(await auth.read(m),"answer");await applySignal(p,o);
@@ -1373,7 +1506,7 @@ function connect(c,sample,receive,gone){
         if(offer.cfg.code!==code||offer.cfg.map!==map||offer.cfg.gameMode!==gameMode||negotiating||joinedPeer)return;
         negotiating=true;
         try{
-          if(!guest){c.p2p=offer;updateTitle(offer.cfg.title);await prepare();}
+          if(!guest){c.p2p=offer;updateTitle(offer.cfg.title);await prepare(null,null,sendGuest);}
           else await applySignal(guest,offer);
           if(guest&&peers.has(guest)){signalStage="Адреса обменялись, но WebRTC не соединяется";say("Устанавливаем прямое соединение…")}
         }finally{negotiating=false}
@@ -1381,7 +1514,9 @@ function connect(c,sample,receive,gone){
       },()=>{signalStage="Нет связи со списком комнат";say("Список временно недоступен. Повторяем подключение…")});
       signalTimer=setInterval(()=>{
         if(!guest&&requestedAt&&Date.now()-requestedAt>26000&&!closed&&!joinedPeer&&!negotiating){gone("Ведущий не ответил на запрос. Обновите список комнат или попросите приглашение.");return}
-        if(guest&&!joinedPeer&&guest.pc.iceConnectionState==="failed"&&guest.pc.iceGatheringState==="complete"&&guest.pc.remoteDescription?.sdp.includes("a=end-of-candidates")){remove(guest);return}
+        // A failed direct route is not terminal until the host's automatic
+        // restart has had its chance. Existing overall deadline remains.
+        if(guest&&!joinedPeer&&guest.pc.iceConnectionState==="failed")signalStage="WebRTC не нашёл доступный маршрут";
         sendGuest().catch(()=>{});
       },2200);
       joinTimeout=setTimeout(()=>{if(!joinedPeer&&!closed){if(guest)remove(guest);else gone("Соединение не установлено. "+signalStage+". Попробуйте приглашение ведущего.")}},JOIN_MS);
