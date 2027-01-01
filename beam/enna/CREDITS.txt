@@ -1,0 +1,6 @@
+Enna Skyline (Touge) v1.0
+BeamNG map adaptation: Techeyy
+Original route credited by the mod author to Sega (Initial D); vegetation and other assets credited to BeamNG.
+Source: https://beamng.com/threads/enna-skyline-touge-v1-0.113204/
+Converted for Severny Okrug: source road and scenery geometry, source textures, collision and local streamed sectors.
+The map is adapted for this browser renderer. Lighting and atmospheric effects are not an exact reproduction of BeamNG's rendering.
