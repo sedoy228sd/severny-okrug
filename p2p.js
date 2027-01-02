@@ -882,8 +882,9 @@ function room(c,hostId){
    clearSeats(world,now);const seatAck=seatCommand(world,p,msg.seatAction,now);
    const chatAck=processChat(world,p,msg.chat,now),gameAck=gameCommand(world,p,msg.gameAction,now);
    towClear(world,now);const towAck=towCommand(world,p,msg.towAction,now);
+   const passengers=new Map();for(const q of world.players.values())if(q.riding&&!passengers.has(q.riding))passengers.set(q.riding,q.id);
    const cursor=typeof msg.chatSince==='string'?world.chat.findIndex(x=>x.id===msg.chatSince):-1;
-   return {id,serverTime:now,trafficEpoch:world.trafficEpoch,players:[...world.players.values()].map(q=>({id:q.id,name:q.name,t:q.t,seq:q.seq,...q.state,riding:q.riding??null,passenger:[...world.players.values()].find(r=>r.riding===q.id)?.id??null,voice:false})),
+   return {id,serverTime:now,trafficEpoch:world.trafficEpoch,players:[...world.players.values()].map(q=>({id:q.id,name:q.name,t:q.t,seq:q.seq,...q.state,riding:q.riding??null,passenger:passengers.get(q.id)??null,voice:false})),
      gameProtocol:1,gameMode:world.gameMode,game:gameSnapshot(world,now),weather:c.weather,mudTime:c.mudTime,traffic:c.traffic,max:c.max,
      seatProtocol:1,seatAck,seatExit:p.seatExit??null,...towView(world,p,towAck),...mudHistView(world,p,msg),...toolSync(world,p,msg,now),...gearSync(world,p,msg,now),...logSync(world,p,msg,now),
      ...(world.map==='mud'?{mudHistoryPolicy:1,mudHistoryKeep:true}:{}),
@@ -1239,7 +1240,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
 // A single data-channel send stays below 64KiB even for escaped Unicode. The
 // receiver validates sequence and limits both fragments and the aggregate size.
 function sl207WireSend(ch,obj){
- const payload=JSON.stringify(obj),partSize=6000;
+ const payload=typeof obj==='string'?obj:JSON.stringify(obj),partSize=6000;
  if(payload.length<=partSize){ch.send(payload);return;}
  if(payload.length>250000)throw Error('P2P snapshot exceeds limit');
  const total=Math.ceil(payload.length/partSize);
@@ -1254,6 +1255,76 @@ function sl207WireReceive(peer,msg){
  q.next++;q.size+=data.length;if(q.size>250000)throw Error('P2P snapshot exceeds limit');q.chunks.push(data);
  if(q.next<total)return null;
  peer.wire207=null;return JSON.parse(q.chunks.join(''));
+}
+// FIX233: optional roster deltas on the existing ordered reliable channel.
+// The room remains authoritative: guests only reconstruct previously validated
+// rows. Every missed/mismatched ACK and periodic keyframe restores full state;
+// old protocol-7 clients neither advertise the extension nor see delta packets.
+const SO233_STATIC=['tuning','wardrobe','powerSpec'];
+function so233Encode(cache,peer,request,reply,now=Date.now()){
+ if(request.so233Delta!==1){peer.so233Sent=null;return JSON.stringify(reply);}
+ const prior=peer.so233Sent,n=(peer.so233Serial||0)+1;
+ peer.so233Serial=n;
+ const rows=new Map();
+ for(const row of reply.players){
+   let entry=cache.get(row.id);
+   // All state changes are committed by room.sync with a new seq; seat
+   // relationships may change independently. No unvalidated data is reused.
+   if(!entry||entry.seq!==row.seq||entry.t!==row.t||entry.riding!==row.riding||entry.passenger!==row.passenger||entry.name!==row.name){
+     const dyn={...row},stat=SO233_STATIC.map(k=>{const v=dyn[k];delete dyn[k];return v??null;});
+     entry={seq:row.seq,t:row.t,riding:row.riding,passenger:row.passenger,name:row.name,wire:JSON.stringify(dyn),stat:JSON.stringify(stat)};
+     cache.set(row.id,entry);
+   }
+   rows.set(row.id,entry);
+ }
+ for(const id of cache.keys())if(!rows.has(id))cache.delete(id);
+ const full=!prior||request.so233RosterAck!==prior.n||now-prior.fullAt>=2000;
+ peer.so233Sent={n,fullAt:full?now:prior.fullAt,rows};
+ if(full)return JSON.stringify({...reply,so233RosterSeq:n});
+ const changed=[];
+ for(const [id,entry] of rows){
+   const old=prior.rows.get(id);
+   if(old===entry)continue;
+   changed.push('['+entry.wire+(old?.stat===entry.stat?'':','+entry.stat)+']');
+ }
+ const {players,...rest}=reply;
+ const header=JSON.stringify({...rest,so233RosterSeq:n});
+ return header.slice(0,-1)+',"so233Roster":{"base":'+prior.n+',"ids":'+JSON.stringify([...rows.keys()])+',"changed":['+changed.join(',')+']}}';
+}
+function so233Decode(peer,msg,max){
+ const n=msg.so233RosterSeq,delta=msg.so233Roster;
+ if(!Number.isSafeInteger(n)||n<1){peer.so233Recv=null;return delta===undefined?msg:null;}
+ try{
+   let rows;
+   if(delta===undefined){
+     if(!Array.isArray(msg.players)||msg.players.length>max)throw Error('roster');
+     rows=new Map(msg.players.map(row=>[row.id,row]));
+     if(rows.size!==msg.players.length||[...rows.keys()].some(id=>typeof id!=='string'))throw Error('roster ids');
+   }else{
+     const prior=peer.so233Recv;
+     if(!prior||delta?.base!==prior.n||n!==prior.n+1||!Array.isArray(delta.ids)||delta.ids.length>max||new Set(delta.ids).size!==delta.ids.length||delta.ids.some(id=>typeof id!=='string')||!Array.isArray(delta.changed)||delta.changed.length>max)throw Error('roster delta');
+     rows=new Map(prior.rows);const ids=new Set(delta.ids),seen=new Set();
+     for(const id of rows.keys())if(!ids.has(id))rows.delete(id);
+     for(const item of delta.changed){
+       if(!Array.isArray(item)||item.length<1||item.length>2||!item[0]||typeof item[0]!=='object'||Array.isArray(item[0]))throw Error('roster row');
+       const row=item[0],id=row.id,old=rows.get(id);
+       if(!ids.has(id)||seen.has(id)||(!old&&item.length===1))throw Error('roster row id');
+       seen.add(id);
+       const stat=item.length===2?item[1]:SO233_STATIC.map(k=>old[k]??null);
+       if(!Array.isArray(stat)||stat.length!==SO233_STATIC.length)throw Error('roster state');
+       for(let i=0;i<stat.length;i++)if(stat[i]!==null)row[SO233_STATIC[i]]=stat[i];else delete row[SO233_STATIC[i]];
+       rows.set(id,row);
+     }
+     if(rows.size!==ids.size||delta.ids.some(id=>!rows.has(id)))throw Error('roster incomplete');
+     msg.players=delta.ids.map(id=>rows.get(id));
+   }
+   peer.so233Recv={n,rows};
+   // Rendering/game consumers get their own copy; they cannot corrupt the
+   // delta baseline even if they mutate nested snapshot fields.
+   msg.players=typeof structuredClone==='function'?structuredClone(msg.players):JSON.parse(JSON.stringify(msg.players));
+   delete msg.so233Roster;delete msg.so233RosterSeq;
+   return msg;
+ }catch{peer.so233Recv=null;return null;}
 }
 // FIX224: only fetch short-lived TURN ICE credentials after the direct route
 // fails. Provider API secrets stay exclusively on the private relay.
@@ -1307,7 +1378,7 @@ function connect(c,sample,receive,gone){
   const offerCfg={code,map,max,weather,traffic,gameMode,mudTime,protocol:7,...(title?{title}:{})};
   let hostSampled=false,announce=()=>{},publicKey="",joinedPeer=false,closed=false,pending,guest,timer,waiting=0;
   const JOIN_MS=45000; let signalTimer,signalStage="Поиск комнаты";
-  const peers=new Set(),root=document.createElement("div");
+  const peers=new Set(),so233Cache=new Map(),root=document.createElement("div");
   root.style.cssText="position:fixed;right:10px;top:10px;z-index:2147483646;max-width:94vw;pointer-events:auto;font:14px system-ui;color:#eefaff";
   root.innerHTML=`<style>body:not(:has(#pause:not([hidden]))) #peerBox{display:none!important} #peerBox section[hidden]{display:none!important} body.peerRoom #sl89Voice,body.peerRoom #sl89VoiceQuick{display:none!important}
   #peerBox button,#peerBox textarea{font:inherit;color:inherit;background:#20384b;border:1px solid #65918e;border-radius:8px;padding:9px;touch-action:manipulation;cursor:pointer}
@@ -1355,8 +1426,9 @@ function connect(c,sample,receive,gone){
         if(host){
           if(!hostSampled){const own=sample();if(own){const self=local.sync(id,own);if(self){hostSampled=true;receive(self)}}}
           const reply=local.sync(p.id,msg);if(!reply)throw Error();
-          sl207WireSend(ch,reply);
+          sl207WireSend(ch,so233Encode(so233Cache,p,msg,reply));
         }else{
+          msg=so233Decode(p,msg,max);if(msg===null){waiting=0;return;}
           if(!Array.isArray(msg.players)||msg.players.length>max||msg.gameMode!==gameMode||!Number.isFinite(msg.serverTime))throw Error();
           waiting=0;receive(msg);
         }
@@ -1479,7 +1551,7 @@ function connect(c,sample,receive,gone){
     if(waiting){if(Date.now()-waiting>20000)remove(guest);return}
     const msg=sample();if(!msg)return;
     if(host){const reply=local.sync(id,msg);if(reply){hostSampled=true;receive(reply)}}
-    else if(ch.bufferedAmount<16384){ch.send(JSON.stringify(msg));waiting=Date.now()}
+    else if(ch.bufferedAmount<16384){ch.send(JSON.stringify({...msg,so233Delta:1,so233RosterAck:guest?.so233Recv?.n||0}));waiting=Date.now()}
   },100);
   let directory,advertTimer,joinTimeout;
   // The MQTT channel is only for encrypted signalling. No driving snapshots are sent here.
