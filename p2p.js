@@ -1370,7 +1370,143 @@ async function sl224PrivateCipher(secret){
     return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un64(m.iv),additionalData:enc.encode(role)},key,un64(m.data)));
   }};
 }
-function connect(c,sample,receive,gone){
+// Parallel, expendable visual snapshots. Gameplay commands, collisions, seats,
+// world history and roster membership stay on the original reliable path.
+function motion235(host,id,peers,read){
+ const links=new Map(),edges=new Map(),valid=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+ let me=id,hub='',up=null,planAt=-Infinity,serial=0,stopped=false;
+ const opts={negotiated:true,id:54,ordered:false,maxRetransmits:0};
+ function drop(key){
+   const l=links.get(key);if(!l)return;
+   links.delete(key);clearTimeout(l.timeout);
+   try{l.ch.close()}catch{}
+   if(l.extra)try{l.pc.close()}catch{}
+ }
+ function attach(key,pc,token){
+   const ch=pc.createDataChannel('so-motion-235',opts);
+   const l={pc,ch,token,extra:!!token,frames:[],n:0};links.set(key,l);
+   if(token)l.timeout=setTimeout(()=>{if(links.get(key)===l&&ch.readyState!=='open')drop(key)},12000);
+   ch.onclose=()=>{if(links.get(key)===l)drop(key)};
+   ch.onmessage=e=>{
+     if(links.get(key)!==l||typeof e.data!=='string'||e.data.length>320)return;
+     const at=performance.now();if(at-(l.last??-Infinity)<12)return;
+     let a;try{a=JSON.parse(e.data)}catch{return}
+     if(!Array.isArray(a)||a.length!==6)return;
+     const [n,vehicle,x,s,heading,speed]=a;
+     if(!Number.isSafeInteger(n)||n<=l.n||!cars.has(vehicle)||![x,s,heading,speed].every(Number.isFinite)||
+        Math.max(Math.abs(x),Math.abs(s),Math.abs(heading))>1e7||speed<0||speed>120)return;
+     const f=l.frames,b=f.at(-1);
+     if(b&&(at-b.at>250||vehicle!==b.vehicle||Math.hypot(x-b.x,s-b.s)>4+.14*(at-b.at)))f.length=0;
+     l.n=n;l.last=at;f.push({at,vehicle,x,s,heading,speed});if(f.length>6)f.shift();
+   };
+   return l;
+ }
+ const tick=setInterval(()=>{
+   if(stopped||document.hidden||!links.size)return;
+   let wire;
+   for(const l of links.values()){
+     if(l.ch.readyState!=='open'||l.ch.bufferedAmount>1024)continue;
+     try{
+       if(!wire){
+         const p=read();if(!p||p.walk)return;
+         wire=JSON.stringify([++serial,p.vehicle,p.x,p.s,p.heading,Math.min(120,Math.abs(p.speed||0))]);
+       }
+       l.ch.send(wire);
+     }catch{}
+   }
+ },50);
+ function visual(target,latest,now){
+   const l=links.get(latest.id),f=l?.frames;
+   if(!f||f.length<2||latest.walk||latest.riding||target.walk||target.vehicle!==latest.vehicle||
+      now-l.last>180||l.last-now>100||f.at(-1).vehicle!==latest.vehicle)return target;
+   const t=now-80;let i=1;while(i<f.length-1&&f[i].at<t)i++;
+   const a=f[i-1],b=f[i],r=Math.max(0,Math.min(1,(t-a.at)/(b.at-a.at)));
+   const x=a.x+r*(b.x-a.x),s=a.s+r*(b.s-a.s);
+   if(Math.hypot(x-latest.x,s-latest.s)>3+.38*(latest.speed||0))return target;
+   const d=b.heading-a.heading;
+   return {...target,x,s,heading:a.heading+r*Math.atan2(Math.sin(d),Math.cos(d)),speed:a.speed+r*(b.speed-a.speed)};
+ }
+ // Only the coordinator decides which already admitted guests can signal.
+ function update(p,reply){
+   p.fast235=true;
+   if(!links.has(p.id)&&!p.tried235){p.tried235=true;attach(p.id,p.pc,null)}
+   const now=performance.now();
+   if(now-planAt>3000){
+     planAt=now;
+     const online=new Set([...peers].filter(q=>q.fast235&&q.ch.readyState==='open').map(q=>q.id));
+     const rows=reply.players.filter(r=>online.has(r.id)),pairs=[],count=new Map();
+     for(const a of rows)for(const b of rows)if(a.id<b.id){
+       const k=a.id+b.id,d=distance(a,b);
+       if(d<350)pairs.push({a:a.id,b:b.id,k,d:d-(edges.has(k)?35:0)});
+     }
+     const next=new Map();
+     for(const e of pairs.sort((a,b)=>a.d-b.d)){
+       const x=count.get(e.a)||0,y=count.get(e.b)||0;if(x>=3||y>=3)continue;
+       count.set(e.a,x+1);count.set(e.b,y+1);
+       next.set(e.k,edges.get(e.k)||{...e,token:uid(),sent:new Set()});
+     }
+     edges.clear();for(const [k,e] of next)edges.set(k,e);
+   }
+   const list=[];
+   for(const e of edges.values())if(e.a===p.id||e.b===p.id)list.push([e.a===p.id?e.b:e.a,e.token]);
+   reply.so235={hub:id,list};
+ }
+ function relay(p,msg){
+   if(!p.fast235||!valid(msg.to)||!valid(msg.token)||typeof msg.sdp!=='string'||msg.sdp.length>12000)return;
+   const edge=edges.get([p.id,msg.to].sort().join(''));
+   if(!edge||edge.token!==msg.token||edge.sent.has(p.id))return;
+   const q=[...peers].find(q=>q.id===msg.to);if(q?.ch?.readyState!=='open')return;
+   edge.sent.add(p.id);
+   q.ch.send(JSON.stringify({signal235:1,from:p.id,token:edge.token,sdp:msg.sdp}));
+ }
+ const want=new Map(),early=new Map();
+ async function describe(key,l,offer){
+   if(offer)await l.pc.setRemoteDescription({type:'offer',sdp:offer});
+   if(links.get(key)!==l)return;
+   await l.pc.setLocalDescription();
+   if(l.pc.iceGatheringState!=='complete')await new Promise(resolve=>{
+     const done=()=>{clearTimeout(timer);l.pc.onicegatheringstatechange=null;resolve()};
+     const timer=setTimeout(done,2400);
+     l.pc.onicegatheringstatechange=()=>{if(l.pc.iceGatheringState==='complete')done()};
+   });
+   if(links.get(key)!==l||stopped||up?.readyState!=='open')return;
+   const sdp=l.pc.localDescription.sdp;
+   if(sdp.length<=12000)up.send(JSON.stringify({signal235:1,to:key,token:l.token,sdp}));
+ }
+ function signal(m){
+   const key=m.from;
+   if(!valid(key)||!valid(m.token)||typeof m.sdp!=='string'||m.sdp.length>12000)return;
+   const l=links.get(key);
+   if(!l||l.token!==m.token){if(early.size<4)early.set(m.token,m);return}
+   if(l.received)return;l.received=true;
+   const task=me<key?l.pc.setRemoteDescription({type:'answer',sdp:m.sdp}):describe(key,l,m.sdp);
+   task.catch(()=>{if(links.get(key)===l)drop(key)});
+ }
+ function accept(p,msg){
+   const cfg=msg.so235;if(!cfg||!valid(cfg.hub)||!valid(msg.id)||!Array.isArray(cfg.list)||cfg.list.length>3)return;
+   me=msg.id;up=p.ch;
+   if(!hub){hub=cfg.hub;attach(hub,p.pc,null)}
+   const ids=new Set(msg.players.map(r=>r.id)),next=new Map();
+   for(const pair of cfg.list)if(Array.isArray(pair)){
+     const [key,token]=pair;
+     if(valid(key)&&key!==me&&key!==hub&&ids.has(key)&&valid(token))next.set(key,token);
+   }
+   for(const [key,token] of want)if(next.get(key)!==token){drop(key);want.delete(key)}
+   for(const [key,token] of next)if(!want.has(key)){
+     want.set(key,token);
+     const pc=new RTCPeerConnection({iceServers:sl224Stun});
+     try{
+       const l=attach(key,pc,token);
+       if(me<key)describe(key,l).catch(()=>{if(links.get(key)===l)drop(key)});
+       if(early.has(token))signal(early.get(token));
+     }catch{pc.close()}
+   }
+   early.clear();
+ }
+ return {visual,accept,signal,relay,update,drop,stop(){stopped=true;clearInterval(tick);for(const k of [...links.keys()])drop(k);early.clear();edges.clear();want.clear()}};
+}
+
+function connect(c,sample,receive,gone,readMotion){
   const isPublic=!!(c.p2p.publicHost||c.p2p.join),host=c.p2p===true||!!c.p2p.publicHost||!!c.p2p.privateHost,id=uid(),local=host?room(c,id):null;
   const {code,map,max,weather,traffic,gameMode,mudTime}=c;
   const title=roomTitle(host?c.p2p.title:c.p2p.cfg?.title);
@@ -1403,8 +1539,10 @@ function connect(c,sample,receive,gone){
   pauseObserver?.observe(pauseElement,{attributes:true,attributeFilter:["hidden"]});
   el("#peerLeave").onclick=()=>gone("Вы вышли из P2P");
   el("#peerCopy").onclick=async()=>{if(!out.value)return;out.select();try{await navigator.clipboard.writeText(out.value);say(host?"Отправьте приглашение другу и дождитесь ответа":"Отправьте ответ ведущему")}catch{say("Код выделен. Скопируйте вручную")}};
+  const fast=typeof readMotion==="function"?motion235(host,id,peers,readMotion):null;
   function remove(p){
     if(!peers.delete(p))return;
+    if(host)fast?.drop(p.id);else fast?.stop();
     clearTimeout(p.timeout);clearTimeout(p.signalSoon);clearTimeout(p.turnTimer);clearInterval(p.privateSignalTimer);p.privateBus?.stop();p.pc.close();local?.drop(p.id);
     if(p===pending)pending=null;
     if(!closed){announce();if(!host)gone(joinedPeer?"Прямая связь с ведущим прервалась. Попробуйте войти снова.":"Связь не установлена. "+signalStage+". Проверьте сеть обоих игроков и попробуйте снова.");else say("Игрок отключён. Можно создать новое приглашение")}
@@ -1422,14 +1560,17 @@ function connect(c,sample,receive,gone){
       try{
         if(!peers.has(p)||typeof e.data!=="string"||e.data.length>250000)throw Error();
         let msg=JSON.parse(e.data);
+        if(msg?.signal235===1){try{if(host)fast?.relay(p,msg);else fast?.signal(msg)}catch{}return}
         if(!host){msg=sl207WireReceive(p,msg);if(msg===null)return;}
         if(host){
           if(!hostSampled){const own=sample();if(own){const self=local.sync(id,own);if(self){hostSampled=true;receive(self)}}}
           const reply=local.sync(p.id,msg);if(!reply)throw Error();
+          if(msg.so235===1)try{fast?.update(p,reply)}catch{}
           sl207WireSend(ch,so233Encode(so233Cache,p,msg,reply));
         }else{
           msg=so233Decode(p,msg,max);if(msg===null){waiting=0;return;}
           if(!Array.isArray(msg.players)||msg.players.length>max||msg.gameMode!==gameMode||!Number.isFinite(msg.serverTime))throw Error();
+          try{fast?.accept(p,msg)}catch{}
           waiting=0;receive(msg);
         }
       }catch{remove(p)}
@@ -1551,7 +1692,7 @@ function connect(c,sample,receive,gone){
     if(waiting){if(Date.now()-waiting>20000)remove(guest);return}
     const msg=sample();if(!msg)return;
     if(host){const reply=local.sync(id,msg);if(reply){hostSampled=true;receive(reply)}}
-    else if(ch.bufferedAmount<16384){ch.send(JSON.stringify({...msg,so233Delta:1,so233RosterAck:guest?.so233Recv?.n||0}));waiting=Date.now()}
+    else if(ch.bufferedAmount<16384){ch.send(JSON.stringify({...msg,so235:fast?1:0,so233Delta:1,so233RosterAck:guest?.so233Recv?.n||0}));waiting=Date.now()}
   },100);
   let directory,advertTimer,joinTimeout;
   // The MQTT channel is only for encrypted signalling. No driving snapshots are sent here.
@@ -1671,12 +1812,13 @@ function connect(c,sample,receive,gone){
   window.addEventListener("online",wakeDirectory);window.addEventListener("focus",wakeDirectory);document.addEventListener("visibilitychange",wakeDirectory);
   if(isPublic)discover().catch(()=>{say("Список недоступен. Откройте приглашения в паузе.")});
   else prepare();
-  return ()=>{
-    closed=true;activeRoomTitle="";pauseObserver?.disconnect();window.removeEventListener("online",wakeDirectory);window.removeEventListener("focus",wakeDirectory);document.removeEventListener("visibilitychange",wakeDirectory);clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
+  const close=()=>{
+    fast?.stop();closed=true;activeRoomTitle="";pauseObserver?.disconnect();window.removeEventListener("online",wakeDirectory);window.removeEventListener("focus",wakeDirectory);document.removeEventListener("visibilitychange",wakeDirectory);clearInterval(timer);clearInterval(advertTimer);clearTimeout(joinTimeout);clearInterval(signalTimer);
     if(isPublic&&host&&directory)directory.publish("list",{id,pub:publicKey,closed:true});
     directory?.stop();for(const p of peers)remove(p);root.remove();document.body.classList.remove("peerRoom");window.dispatchEvent(new Event("so-peer-state"))
   };
 
+  close.visual235=fast?.visual;return close;
 }
 window.SOpeer={connect,lobby,roomTitle:()=>activeRoomTitle};
 })();

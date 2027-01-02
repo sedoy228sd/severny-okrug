@@ -166,7 +166,7 @@ CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
     const variant=new URL(location.href).searchParams.get('slVariant')==='wheel'?'wheel':'normal';
     try{
       if(!('DecompressionStream' in window))throw Error('Нужен современный Chrome / Edge / Firefox с поддержкой gzip.');
-      const bootScripts=['./uralsk-traffic.js?v=232','./p2p.js?v=233-p2p','./webgl209.js?v=209','./volzhskaya217/city.js?v=220','./sl219-motion.js?v=226','./sl223-avatar.js?v=226', './sl225-street.js?v=225','./sl226-gesture.js?v=226-grip5','./beam-map.js?v=232'];
+      const bootScripts=['./uralsk-traffic.js?v=232','./p2p.js?v=235-parallel','./webgl209.js?v=209','./volzhskaya217/city.js?v=220','./sl219-motion.js?v=226','./sl223-avatar.js?v=226', './sl225-street.js?v=225','./sl226-gesture.js?v=226-grip5','./beam-map.js?v=232'];
       for(const src of bootScripts){
         const link=document.createElement('link');
         link.rel='preload';link.as='script';link.href=src;
@@ -489,7 +489,7 @@ async function sl217StreamGLB(raw,id){
             sl81ReceiveRoomWeather(body);receive(body.players,lastOK,false,body.serverTime);
             seatReceive(body);sl182TowReceive(body);sl183MudReceive(body);receiveChat(body);sl138GameReceive(body);window.SOtoolNet?.receive?.(body);window.SOgearNet?.receive?.(body);window.SOlogNet?.receive?.(body);
             report("P2P · "+body.players.length+" / "+roomCapacity);
-          },reason=>sl112RoomGone(reason));return;
+          },reason=>sl112RoomGone(reason),()=>settings.motion235?.());return;
         }
         let saved="";token="";sl110JoinNonce=`)
         .replace('function stop(notify=true){if(active&&config','function stop(notify=true){if(active&&config?.p2p){window.SOtoolNet?.reset?.();window.SOgearNet?.reset?.();}if(active&&config?.p2p)window.SOlogNet?.reset?.();closePeer?.();closePeer=null;if(active&&config')
@@ -528,6 +528,10 @@ async function sl217StreamGLB(raw,id){
       for(const [a,b] of sl232UralskTraffic){if(!markup.includes(a))throw Error("FIX232: несовместимый трафик Уральска "+a.slice(0,55));markup=markup.replace(a,()=>b);}
       if(!sl214WorkerJobs.size)sl214WorkerStop();
       status=null;
+      // Use parallel snapshots only for visual interpolation. Reliable physics stays intact.
+      markup=markup.replace('const target=targetPose(q,now),frame=now-(q.visualAt??now);',
+        'const base235=targetPose(q,now),target=closePeer?.visual235?.(base235,q.latest,now)??base235,frame=now-(q.visualAt??now);')
+        .replace('slOnlineSettings.state=()=>{if(!car)return null;', 'slOnlineSettings.motion235=()=>!car||slWalk.active||sl99Ride.own?null:{vehicle:selectedVehicle,x:car.x,s:car.s,heading:car.body,speed:car.speed};slOnlineSettings.state=()=>{if(!car)return null;');
       // OPT234: demand-driven peer models and frame-sliced preparation.
       {
         const first=markup.indexOf("  function sl158PeerSameBytes("),last=markup.indexOf("    sl214Advance(candidates,detailed,now);",first);
