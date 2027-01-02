@@ -1212,7 +1212,7 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
  window.addEventListener("focus",wake,{signal:lifetime.signal});
  document.addEventListener("visibilitychange",wake,{signal:lifetime.signal});
  lifetime.signal.addEventListener("abort",stop,{once:true});
- function valid(c){return c&&(!["volzhskaya","enna","uralsk"].includes(c.map)||c.gameMode==="free"&&c.traffic===0)&&(c.map!=="citystreet"||c.gameMode==="free")&&c.protocol===7&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
+ function valid(c){return c&&(!["volzhskaya","enna"].includes(c.map)||c.gameMode==="free"&&c.traffic===0)&&(!["citystreet","uralsk"].includes(c.map)||c.gameMode==="free")&&c.protocol===7&&typeof c.code==="string"&&/^[A-Z0-9]{6,16}$/.test(c.code)&&modes.includes(c.gameMode)&&
    Number.isInteger(c.max)&&c.max>=2&&c.max<=20&&[...q("map").options].some(x=>x.value===c.map)&&typeof c.weather==="string"&&Number.isInteger(c.traffic)}
  function launch(offer){
    clearTimeout(joinDelay);joinGeneration++;
@@ -1226,11 +1226,11 @@ function lobby(q,enter,capacity,mode,box,lifetime,refresh,cancelRefresh,cfg){
        enter(c.code,c.map,c.max,c.weather,c.traffic,false,c.gameMode,"",false,true,o);
      }else{
        q("generate").click();
-       enter(q("code").value,q("map").value,capacity(),q("weather").value,["volzhskaya","enna","uralsk"].includes(q("map").value)?0:Number(q("traffic").value),false,["volzhskaya","citystreet","enna","uralsk"].includes(q("map").value)?"free":mode.value,"",false,true,{...(options.querySelector("#peerPublic").checked?{publicHost:true}:{privateHost:true}),title:roomTitle(titleInput.value)});
+       enter(q("code").value,q("map").value,capacity(),q("weather").value,["volzhskaya","enna"].includes(q("map").value)?0:Number(q("traffic").value),false,["volzhskaya","citystreet","enna","uralsk"].includes(q("map").value)?"free":mode.value,"",false,true,{...(options.querySelector("#peerPublic").checked?{publicHost:true}:{privateHost:true}),title:roomTitle(titleInput.value)});
      }
    }catch(e){q("status").textContent=e.message;status(e.message,"error")}
  }
- const cityMode=()=>{const city=["volzhskaya","citystreet","enna","uralsk"].includes(q("map").value);if(city){mode.value="free";if(["volzhskaya","enna","uralsk"].includes(q("map").value))q("traffic").value="0";}for(const o of mode.options)if(o.value!=="free"){if(city){if(o.dataset.sl217Disabled===undefined)o.dataset.sl217Disabled=String(o.disabled);o.disabled=true;}else if(o.dataset.sl217Disabled!==undefined){o.disabled=o.dataset.sl217Disabled==="true";delete o.dataset.sl217Disabled;}}};q("map").addEventListener("change",cityMode,{signal:lifetime.signal});cityMode();
+ const cityMode=()=>{const city=["volzhskaya","citystreet","enna","uralsk"].includes(q("map").value);if(city){mode.value="free";if(["volzhskaya","enna"].includes(q("map").value))q("traffic").value="0";}for(const o of mode.options)if(o.value!=="free"){if(city){if(o.dataset.sl217Disabled===undefined)o.dataset.sl217Disabled=String(o.disabled);o.disabled=true;}else if(o.dataset.sl217Disabled!==undefined){o.disabled=o.dataset.sl217Disabled==="true";delete o.dataset.sl217Disabled;}}};q("map").addEventListener("change",cityMode,{signal:lifetime.signal});cityMode();
  capture("create",()=>launch(false));
  invite.querySelector("#peerJoin").onclick=()=>launch(true);
 }
