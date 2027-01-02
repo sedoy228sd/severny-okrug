@@ -166,7 +166,7 @@ CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
     const variant=new URL(location.href).searchParams.get('slVariant')==='wheel'?'wheel':'normal';
     try{
       if(!('DecompressionStream' in window))throw Error('Нужен современный Chrome / Edge / Firefox с поддержкой gzip.');
-      const bootScripts=['./uralsk-traffic.js?v=232','./p2p.js?v=235-parallel','./webgl209.js?v=209','./volzhskaya217/city.js?v=220','./sl219-motion.js?v=226','./sl223-avatar.js?v=226', './sl225-street.js?v=225','./sl226-gesture.js?v=226-grip5','./beam-map.js?v=232'];
+      const bootScripts=['./uralsk-traffic.js?v=232','./p2p.js?v=236-auto','./webgl209.js?v=209','./volzhskaya217/city.js?v=220','./sl219-motion.js?v=226','./sl223-avatar.js?v=226', './sl225-street.js?v=225','./sl226-gesture.js?v=226-grip5','./beam-map.js?v=232'];
       for(const src of bootScripts){
         const link=document.createElement('link');
         link.rel='preload';link.as='script';link.href=src;
